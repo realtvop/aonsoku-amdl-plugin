@@ -14,9 +14,10 @@ A Companion Server plugin that brings Apple Music into Aonsoku's
 
 Search and 30-second previews work right after you install the plugin.
 Whole-song previews need an Apple Music subscription, either through a
-wrapper-manager or a `media-user-token` (see below). Downloads need a
+wrapper or a `media-user-token` (see below). Downloads need a
 subscription and a *wrapper*, a small service that holds your Apple Music
-sign-in and supplies decryption keys.
+sign-in and supplies decryption keys. The plugin can download and run one
+for you on macOS (Apple silicon) and Linux x86_64.
 
 > Only download music you are entitled to under your Apple Music
 > subscription, for your own personal use. You are responsible for
@@ -69,6 +70,33 @@ any other system, install AMDL yourself and set `AMDL_BIN`.
 
 ## Set up a wrapper for downloads
 
+There are two ways: let the plugin run AMDL's own wrapper on the
+Companion's machine, or run a wrapper-manager yourself.
+
+### A wrapper on this server (simplest)
+
+Set **Wrapper** to `local`. The plugin then downloads AMDL's `native-lite`
+wrapper for this machine (about 30 MB), the same build `amdl wrapper
+install` would pick: it reads AMDL's pin file and checks the download
+against its sha256. The download engine runs it on a loopback port, starts
+it again after a crash, and points downloads at it. It needs no extra
+container, no QEMU and no privileges. The plugin checks AMDL's pin every
+six hours and the engine moves to a new build without losing signed-in
+accounts, which live in the plugin's data folder under `amdl/wrapper`.
+
+- It runs on **macOS on Apple silicon** and **Linux x86_64** only. On
+  Linux it needs glibc 2.38 or newer (the Companion's Docker image has
+  2.41). Linux arm64 hosts and Intel Macs need a wrapper-manager (below).
+- Health says `Downloading AMDL's local wrapper` until it is ready, then
+  asks you to sign in, as below.
+- If it does not start, health shows the wrapper's error, and the server
+  log has its output under `[amdl]`.
+
+Nothing of Apple's ships with this plugin: the runtime comes from AMDL's
+releases only when you set **Wrapper** to `local`.
+
+### A wrapper-manager
+
 Run AMDL-Web's
 [wrapper-manager](https://github.com/AMDL-Web/wrapper/tree/amdl/manager)
 next to the Companion. With Docker Compose, copy the commented
@@ -77,7 +105,8 @@ next to the Companion. With Docker Compose, copy the commented
 into the Companion's compose file. It listens on
 `http://wrapper-manager:8080` and keeps its accounts in that volume.
 
-Then point the plugin at it in either of these ways:
+Leave **Wrapper** at `external` and point the plugin at it in either of
+these ways:
 
 - **Plugin setting:** set **Wrapper address** to
   `http://wrapper-manager:8080`.
@@ -102,7 +131,7 @@ for that and for NAS setups.
 
 ### Sign in to Apple Music
 
-The wrapper has to be signed in to an Apple Music account. Aonsoku cannot
+Either wrapper has to be signed in to an Apple Music account. Aonsoku cannot
 take a password from a plugin yet, so sign in from a terminal with the
 helper the plugin writes into its data folder. First run the plugin's
 **Check wrapper** action once, which starts the engine. Then run:
@@ -116,7 +145,7 @@ Change `companion` and `/data` to your container's name and data folder.
 passes them to the wrapper and never stores them. `amdl-cli wrapper status`
 shows who is signed in.
 
-A wrapper-manager can hold several accounts, one per storefront. Each
+Both kinds of wrapper can hold several accounts, one per storefront. Each
 account downloads from its own storefront.
 
 ## Whole-song previews
@@ -124,10 +153,10 @@ account downloads from its own storefront.
 Whole songs need a `media-user-token`, the token music.apple.com keeps for
 a signed-in subscriber. The plugin finds one in either of two ways:
 
-- **wrapper-manager v2** (nothing to set): with a wrapper address (or the
-  `apple-music-wrapper` service) configured, amhelper asks the
-  wrapper-manager for the token of its signed-in account, and gets a new
-  one when Apple refuses the old.
+- **The wrapper** (nothing to set): with a wrapper-manager v2 (an address
+  or the `apple-music-wrapper` service) or the local wrapper, amhelper
+  asks it for the token of its signed-in account, and gets a new one when
+  Apple refuses the old.
 - **Media user token** setting: sign in at
   [music.apple.com](https://music.apple.com) in a browser, open the
   developer tools, and copy the value of the `media-user-token` cookie.
@@ -143,7 +172,8 @@ Set **Previews** to `clip` to never fetch whole songs.
 | Setting | What it does |
 |---|---|
 | Storefront | The country whose catalog search and links use, such as `us`, `jp` or `gb`. |
-| Wrapper address | The wrapper the downloads use. When empty, the `apple-music-wrapper` service is used. |
+| Wrapper | `external` (a wrapper-manager you run) or `local` (AMDL's own wrapper, downloaded for this server). |
+| Wrapper address | With an external wrapper: the wrapper the downloads use. When empty, the `apple-music-wrapper` service is used. |
 | Wrapper key | The key a gateway in front of the wrapper checks, if any. |
 | Quality | `alac` (lossless, falling back to AAC), `atmos` (Dolby Atmos, falling back to ALAC then AAC) or `aac`. A workflow input can override it per run. |
 | Highest ALAC sample rate | Caps hi-res downloads, such as 48 kHz for players that cannot play 192 kHz. |

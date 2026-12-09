@@ -230,6 +230,11 @@ only its commit memory.
 - Account-scoped taste: seeds per request keep the Companion device-level. Do we also want server-side watched
   artists (P3)? If so they must be keyed by the client's account scope hash, not stored globally.
 - Contract fixtures: every new route needs fixtures in `packages/core/src/companion/fixtures/` and core schemas.
+- The local wrapper (`wrapper = local`) is AMDL's `native-lite`, run by the engine with `amdl serve --wrapper-dir
+  --wrapper-bundle`. The plugin downloads the runtime from AMDL's pin (`wrapper-pins/native-lite-runtime-v2.json`),
+  accepting only protocol 2 archives from native-lite's GitHub releases with a matching size and sha256. It runs only on
+  macOS arm64 and Linux x86_64 (glibc 2.38+); elsewhere a wrapper-manager is still needed. Sign-in still goes through
+  `bin/amdl-cli` until plugin actions take input.
 - Whole-song previews rely on amcore-go's embedded Widevine L3 device and Apple's web playback endpoints, either of
   which Apple can revoke or change. They degrade to the 30-second clip, and health names the reason. amhelper is built
   by this plugin's release CI from a pinned amcore-go tag and commit, since amcore-go publishes no binaries.
