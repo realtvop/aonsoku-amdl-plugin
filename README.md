@@ -204,8 +204,7 @@ Set **Previews** to `clip` to never fetch whole songs.
 | Wrapper source | `remote` (a wrapper-manager you run) or `local` (AMDL's own wrapper, downloaded for this server). 0.2.0's `external` reads as `remote`. |
 | Wrapper address | With a remote wrapper: the wrapper the downloads use. When empty, the `apple-music-wrapper` service is used. |
 | Wrapper key | The key a gateway in front of the wrapper checks, if any. |
-| Metadata storefront | The storefront whose names go into downloaded songs' tags, such as `jp` for Japanese names. See [Tags in another region's language](#tags-in-another-regions-language). |
-| Metadata language | The language to ask that storefront for, such as `en-US` or `zh-Hant-TW`; empty is its own. |
+| Metadata storefront | The storefront whose names, in its own language, go into downloaded songs' tags, such as `jp` for Japanese names. See [Tags from another region](#tags-from-another-region). |
 | Default quality | `alac` (lossless, falling back to AAC), `atmos` (Dolby Atmos, falling back to ALAC then AAC), `aac`, or `custom` for Codec order. Used when a workflow leaves Quality at `default`. |
 | Codec order | With `custom`: the codecs to try in order, from `alac`, `ec3` (Atmos), `ac3`, `aac`, `aac-binaural`, `aac-downmix` and `aac-lc`. |
 | Fall back to the next codec | Off, a song Apple lacks in the first codec is not downloaded. |
@@ -229,14 +228,14 @@ AMDL's file layout, standalone cover files, animated covers and `.ttml`
 lyrics are not offered: the server names and files each song itself on
 import.
 
-### Tags in another region's language
+### Tags from another region
 
 AMDL reads song details with the signed-in account, and Apple serves an
 account only its own region, so its tags are in that region's names (AMDL
 2.3 also asks for Simplified Chinese where the region offers it). With
-Metadata storefront or Metadata language set, the plugin reads each
-downloaded song again from that storefront with the anonymous web token,
-which any storefront answers, and returns its title, artist, album, album
+Metadata storefront set, the plugin reads each downloaded song again from
+that storefront, in its own language, with the anonymous web token, which
+any storefront answers, and returns its title, artist, album, album
 artist, genre, track and disc numbers and year as the file's metadata.
 The workflow's Write tags step writes them into the file. A song the
 storefront lacks keeps AMDL's tags. Lyrics and their translation still
@@ -278,7 +277,7 @@ Companion's workflow editor. Its inputs are:
 AMDL writes complete tags, artwork and lyrics. The Write tags step
 (`builtin/metadata-normalize`, which needs `python3` with mutagen on the
 server) puts the plugin's localized names into the files; without
-Metadata storefront or language it rewrites AMDL's own. Re-paste the
+Metadata storefront it rewrites AMDL's own. Re-paste the
 workflow after updating to 0.6.0 to get it.
 
 ## Develop

@@ -318,38 +318,28 @@ export class Catalog {
   }
 
   /**
-   * Songs with their albums from a storefront, in `language` (Apple's `l`)
-   * when given, with the anonymous web token only: no account is asked, so
-   * any storefront answers. Songs the storefront lacks are left out. A
-   * language Apple refuses is dropped for that storefront's own.
+   * Songs with their albums from a storefront, in its own language, with
+   * the anonymous web token only: no account is asked, so any storefront
+   * answers. Songs the storefront lacks are left out.
    */
   async songs(
     storefront: string,
     ids: string[],
-    language: string | null,
     signal?: AbortSignal,
   ): Promise<Resource[]> {
     const found: Resource[] = [];
     for (let start = 0; start < ids.length; start += 100) {
-      const query: Record<string, string> = {
-        ids: ids.slice(start, start + 100).join(","),
-        include: "albums",
-      };
-      const path = `/v1/catalog/${storefront}/songs`;
-      let body: Body;
       try {
-        body = await this.#get(
-          path,
-          language ? { ...query, l: language } : query,
+        const body = await this.#get(
+          `/v1/catalog/${storefront}/songs`,
+          { ids: ids.slice(start, start + 100).join(","), include: "albums" },
           signal,
         );
+        found.push(...(body.data ?? []));
       } catch (error) {
-        if (!language || !(error instanceof PluginError)) throw error;
-        if (error.code === "NOT_FOUND") continue;
-        if (!/ 400/.test(error.message)) throw error;
-        body = await this.#get(path, query, signal);
+        if (!(error instanceof PluginError && error.code === "NOT_FOUND"))
+          throw error;
       }
-      found.push(...(body.data ?? []));
     }
     return found;
   }

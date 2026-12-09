@@ -1,8 +1,8 @@
 /**
- * Tags for downloaded songs from the catalog in a chosen storefront and
- * language. AMDL reads the catalog with the signed-in account, which Apple
- * only serves in the account's own region; these come from the anonymous
- * web token instead, so names can be in any storefront's language. The
+ * Tags for downloaded songs from the catalog of a chosen storefront, in its
+ * own language. AMDL reads the catalog with the signed-in account, which
+ * Apple only serves in the account's own region; these come from the
+ * anonymous web token instead, so any storefront's names can be used. The
  * server keeps them as each file's metadata, and the workflow's
  * metadata-normalize step writes them into the file.
  */

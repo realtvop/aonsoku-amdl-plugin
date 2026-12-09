@@ -37,15 +37,8 @@
       "key": "metadata_storefront",
       "type": "string",
       "label": "Metadata storefront",
-      "description": "The storefront whose names go into downloaded songs' tags (title, artist, album, album artist, genre, numbers, year), such as jp for Japanese names. They are read without your account, so any storefront works whatever region the wrapper's account is in. Empty uses the storefront of the link or search result. A song this storefront lacks keeps the names AMDL wrote.",
+      "description": "The storefront whose names go into downloaded songs' tags (title, artist, album, album artist, genre, numbers, year), in its own language, such as jp for Japanese names or tw for Traditional Chinese. They are read without your account, so any storefront works whatever region the wrapper's account is in. Empty keeps the names AMDL writes, which come from the account's region. A song this storefront lacks keeps AMDL's names.",
       "placeholder": "jp"
-    },
-    {
-      "key": "metadata_language",
-      "type": "string",
-      "label": "Metadata language",
-      "description": "With the storefront above: the language to ask it for, such as en-US, ja-JP or zh-Hant-TW. Apple only answers in a language that storefront offers (most offer English and their own language); otherwise in its own. Empty uses the storefront's own language. Leaving both empty keeps the names AMDL writes, which come from the account's region.",
-      "placeholder": "ja-JP"
     },
     {
       "key": "wrapper",
@@ -132,7 +125,7 @@
       "key": "lyrics_extras",
       "type": "select",
       "label": "Lyrics translation",
-      "description": "Adds each line's translation (in Metadata language, or the storefront's) and its romanization (romaji, pinyin, Korean romanization…) as extra lines at the same time, where Apple has them.",
+      "description": "Adds each line's translation and its romanization (romaji, pinyin, Korean romanization…) as extra lines at the same time, where Apple has them. Translations come from the account's region.",
       "options": ["none", "translation", "pronunciation", "both"],
       "default": "none"
     },

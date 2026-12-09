@@ -42,7 +42,7 @@ steps:
       quality: "${{ inputs.quality }}"
       max_sample_rate: "${{ inputs.max_sample_rate }}"
 
-  # Writes the plugin's names (Metadata storefront and language) into the
+  # Writes the plugin's names (from Metadata storefront) into the
   # files; without those settings it rewrites AMDL's own tags unchanged.
   - id: tags
     name: Write tags

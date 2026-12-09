@@ -108,8 +108,6 @@ interface Settings {
   lyrics: "line" | "word" | "none";
   /** Where tags come from; null keeps the download link's storefront. */
   metadataStorefront: string | null;
-  /** Apple's `l` for tags; null is the storefront's own language. */
-  metadataLanguage: string | null;
   download: DownloadOptions;
   catalogProxy: string | null;
   preview: "full" | "clip";
@@ -128,7 +126,6 @@ let settings: Settings = {
   maxBitDepth: 24,
   lyrics: "line",
   metadataStorefront: null,
-  metadataLanguage: null,
   download: DEFAULT_DOWNLOAD_OPTIONS,
   catalogProxy: null,
   preview: "full",
@@ -239,12 +236,6 @@ function flag(value: unknown, fallback: boolean): boolean {
   return fallback;
 }
 
-/** A language tag such as ja, ja-JP or zh-Hans_CN, or empty. */
-function languageTag(value: unknown): string {
-  const tag = text(value);
-  return /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8}){0,3}$/.test(tag) ? tag : "";
-}
-
 function downloadOptions(values: Record<string, unknown>): DownloadOptions {
   const defaults = DEFAULT_DOWNLOAD_OPTIONS;
   const extras = String(values.lyrics_extras ?? "");
@@ -300,7 +291,6 @@ function parseSettings(values: Record<string, unknown>): Settings {
     metadataStorefront: text(values.metadata_storefront)
       ? normalizeStorefront(values.metadata_storefront, "") || null
       : null,
-    metadataLanguage: languageTag(values.metadata_language) || null,
     download: downloadOptions(values),
     catalogProxy: httpUrl(values.catalog_proxy, [
       "http:",
@@ -1004,7 +994,7 @@ async function download(params: Record<string, unknown>, context: CallContext) {
         progress: context.progress,
       },
     );
-    await localizeTags(files, target.storefront, context);
+    await localizeTags(files, context);
     return { files };
   } catch (error) {
     throw error instanceof AmdlError ? explain(error) : error;
@@ -1014,31 +1004,21 @@ async function download(params: Record<string, unknown>, context: CallContext) {
 }
 
 /**
- * With Metadata storefront or language set, replaces the downloaded songs'
- * names with the catalog's in that storefront and language, read without
- * an account (Apple serves an account only its own region). A song the
- * storefront lacks keeps AMDL's tags; a failed lookup keeps them all.
+ * With Metadata storefront set, replaces the downloaded songs' names with
+ * that storefront's, in its own language, read without an account (Apple
+ * serves an account only its own region). A song the storefront lacks
+ * keeps AMDL's tags; a failed lookup keeps them all.
  */
-async function localizeTags(
-  files: DownloadedFile[],
-  linkStorefront: string,
-  context: CallContext,
-) {
-  const { metadataStorefront, metadataLanguage } = settings;
-  if (!metadataStorefront && !metadataLanguage) return;
-  const storefront = metadataStorefront ?? linkStorefront;
+async function localizeTags(files: DownloadedFile[], context: CallContext) {
+  const storefront = settings.metadataStorefront;
+  if (!storefront) return;
   const ids = [
     ...new Set(files.flatMap((file) => songIdOf(file.externalId) ?? [])),
   ];
   if (ids.length === 0) return;
-  const where = `the ${storefront} storefront${metadataLanguage ? ` in ${metadataLanguage}` : ""}`;
+  const where = `the ${storefront} storefront`;
   try {
-    const songs = await catalog.songs(
-      storefront,
-      ids,
-      metadataLanguage,
-      context.signal,
-    );
+    const songs = await catalog.songs(storefront, ids, context.signal);
     const byId = new Map(songs.map((song) => [song.id, songTags(song)]));
     let tagged = 0;
     for (const file of files) {
