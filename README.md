@@ -258,10 +258,13 @@ account only its own region, so its tags are in that region's names (AMDL
 Song names from region set, the plugin reads each downloaded song again from
 that storefront, in its own language, with the anonymous web token, which
 any storefront answers, and returns its title, artist, album, album
-artist, genre, track and disc numbers and year as the file's metadata.
-The workflow's Write tags step writes them into the file. A song the
-storefront lacks keeps AMDL's tags. Lyrics and their translation still
-come from the account.
+artist, genre, track and disc numbers and year as the file's metadata,
+several artists joined by Separator between artists as AMDL does. The
+Companion writes them into the file as soon as the download is staged
+(it needs `python3` with mutagen, as in its Docker image), with the sort
+names that matched AMDL's; it keeps the track and disc totals and the full
+release date. A song the storefront lacks keeps AMDL's tags. The composer,
+lyrics and their translation still come from the account.
 
 ### Actions
 
@@ -299,11 +302,11 @@ Companion's workflow editor. Its inputs are:
   anything else overrides them for this run.
 - `auto_import`: imports into Navidrome without review.
 
-AMDL writes complete tags, artwork and lyrics. The Write tags step
-(`builtin/metadata-normalize`, which needs `python3` with mutagen on the
-server) puts the plugin's localized names into the files; without
-Song names from region it rewrites AMDL's own. Re-paste the
-workflow after updating to 0.6.0 to get it.
+AMDL writes complete tags, artwork and lyrics, and the Companion writes
+the plugin's localized names into the files when they are staged, so a
+workflow pasted before 0.6.0, without the Write tags step, gets them too
+(with a Companion that has this change). The Write tags step
+(`builtin/metadata-normalize`) only tidies the tags after that.
 
 ## Develop
 

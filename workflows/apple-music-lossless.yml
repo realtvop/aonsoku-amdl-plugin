@@ -1,7 +1,7 @@
 # Paste this into the Companion's Workflows editor (Settings → Workflows →
-# New). AMDL writes complete tags, artwork and lyrics; the tags step puts
-# the plugin's localized names in when they are set, then the run goes to
-# review or import.
+# New). AMDL writes complete tags, artwork and lyrics; the Companion puts
+# the plugin's localized names in as each file is staged, then the run goes
+# to review or import.
 id: apple-music-lossless
 name: Download from Apple Music
 description: Download a song, album or playlist from Apple Music.
@@ -41,8 +41,8 @@ steps:
       quality: "${{ inputs.quality }}"
       max_sample_rate: "${{ inputs.max_sample_rate }}"
 
-  # Writes the plugin's names (from Song names from region) into the
-  # files; without those settings it rewrites AMDL's own tags unchanged.
+  # Tidies the tags; the plugin's names (from Song names from region) are
+  # already in the files.
   - id: tags
     name: Write tags
     uses: builtin/metadata-normalize

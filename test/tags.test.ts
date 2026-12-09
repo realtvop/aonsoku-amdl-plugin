@@ -43,6 +43,27 @@ describe("localized tags", () => {
     });
   });
 
+  test("several artists are joined with the separator, as AMDL does", () => {
+    const song = {
+      id: "1",
+      type: "songs",
+      attributes: { name: "Song", artistName: "甲 & 乙" },
+      relationships: {
+        artists: {
+          data: [
+            { id: "a", type: "artists", attributes: { name: "甲" } },
+            { id: "b", type: "artists", attributes: { name: "乙" } },
+          ],
+        },
+      },
+    };
+    expect(songTags(song, "; ")).toMatchObject({
+      artist: "甲; 乙",
+      albumArtist: "甲; 乙",
+    });
+    expect(songTags(song).artist).toBe("甲 & 乙");
+  });
+
   test("missing fields stay out, so AMDL's tags keep them", () => {
     expect(
       songTags({ id: "1", type: "songs", attributes: { name: "Song" } }),

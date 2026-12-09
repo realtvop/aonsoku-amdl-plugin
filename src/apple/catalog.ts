@@ -344,7 +344,10 @@ export class Catalog {
       try {
         const body = await this.#get(
           `/v1/catalog/${storefront}/songs`,
-          { ids: ids.slice(start, start + 100).join(","), include: "albums" },
+          {
+            ids: ids.slice(start, start + 100).join(","),
+            include: "albums,artists",
+          },
           signal,
         );
         found.push(...(body.data ?? []));

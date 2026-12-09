@@ -1050,7 +1050,12 @@ async function localizeTags(files: DownloadedFile[], context: CallContext) {
   const where = `the ${storefront} storefront`;
   try {
     const songs = await catalog.songs(storefront, ids, context.signal);
-    const byId = new Map(songs.map((song) => [song.id, songTags(song)]));
+    const byId = new Map(
+      songs.map((song) => [
+        song.id,
+        songTags(song, settings.download.artistSeparator),
+      ]),
+    );
     let tagged = 0;
     for (const file of files) {
       const tags = byId.get(songIdOf(file.externalId) ?? "");

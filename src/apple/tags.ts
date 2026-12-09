@@ -20,15 +20,25 @@ export interface SongTags {
 }
 
 /** A song's tags from its catalog entry (with its album included). */
-export function songTags(song: Resource): SongTags {
+export function songTags(song: Resource, separator = ""): SongTags {
   const attributes = song.attributes ?? {};
   const album = song.relationships?.albums?.data?.[0]?.attributes;
   const tags: SongTags = {};
   if (attributes.name) tags.title = attributes.name;
-  if (attributes.artistName) tags.artist = attributes.artistName;
+  // Like AMDL: several artists joined by Separator between artists, when set.
+  const names = (song.relationships?.artists?.data ?? [])
+    .map((artist) => artist.attributes?.name?.trim() ?? "")
+    .filter(Boolean);
+  const joined =
+    separator && names.length > 1 ? names.join(separator) : undefined;
+  const artist = joined ?? attributes.artistName;
+  if (artist) tags.artist = artist;
   if (attributes.albumName) tags.album = attributes.albumName;
   const albumArtist = album?.artistName ?? attributes.artistName;
-  if (albumArtist) tags.albumArtist = albumArtist;
+  if (albumArtist) {
+    tags.albumArtist =
+      joined && albumArtist === attributes.artistName ? joined : albumArtist;
+  }
   // Apple lists the specific genre first and its generic "Music" last.
   const genre = attributes.genreNames?.[0];
   if (genre) tags.genre = genre;
