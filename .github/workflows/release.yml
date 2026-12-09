@@ -1,7 +1,10 @@
 # Publishes a release the Aonsoku Companion Server can install: push a tag
-# such as v0.1.0 (matching "version" in plugin.json) and this checks the
-# plugin, packs <id>-<version>.tar.gz with plugin.json at its root, writes
-# SHA256SUMS, and attaches both to a GitHub release.
+# such as v0.2.0 (matching "version" in plugin.json) and this checks the
+# plugin, packs <id>-<version>.tar.gz with plugin.json at its root, builds
+# amhelper (amcore-go's web playback helper, which has no releases of its
+# own) for each platform, writes SHA256SUMS over all of them, and attaches
+# everything to a GitHub release. The plugin installs the amhelper of the
+# release that matches its own version.
 name: Release
 
 on:
@@ -11,6 +14,11 @@ on:
 
 permissions:
   contents: write
+
+env:
+  # amcore-go's tag and the commit it must point at.
+  AMCORE_VERSION: v0.2.4
+  AMCORE_COMMIT: 124284dc4cf7eb8531452f10c8c51387f63d4d2d
 
 jobs:
   check:
@@ -48,7 +56,33 @@ jobs:
           tar --exclude=.git --exclude=.github --exclude=dist --exclude=test \
             --exclude='*.tar.gz' --exclude='*.tgz' --exclude=node_modules \
             -czf "dist/${{ steps.meta.outputs.archive }}" .
-          (cd dist && sha256sum "${{ steps.meta.outputs.archive }}" > SHA256SUMS)
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+          cache: false
+
+      - name: Build amhelper
+        run: |
+          git clone --quiet --depth 1 --branch "$AMCORE_VERSION" \
+            https://github.com/AMDL-Web/amcore-go "$RUNNER_TEMP/amcore-go"
+          cd "$RUNNER_TEMP/amcore-go"
+          if [ "$(git rev-parse HEAD)" != "$AMCORE_COMMIT" ]; then
+            echo "amcore-go $AMCORE_VERSION is not $AMCORE_COMMIT" >&2
+            exit 1
+          fi
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64; do
+            os="${target%/*}"
+            arch="${target#*/}"
+            CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
+              -ldflags="-s -w" \
+              -o "$GITHUB_WORKSPACE/dist/amhelper_${os}_${arch}" ./cmd/amhelper
+          done
+
+      - name: Checksums
+        run: |
+          cd dist
+          sha256sum "${{ steps.meta.outputs.archive }}" amhelper_* > SHA256SUMS
 
       - name: Release
         env:
@@ -57,4 +91,5 @@ jobs:
           prerelease=""
           case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
           gh release create "$GITHUB_REF_NAME" $prerelease --generate-notes \
-            "dist/${{ steps.meta.outputs.archive }}" dist/SHA256SUMS
+            "dist/${{ steps.meta.outputs.archive }}" dist/amhelper_* \
+            dist/SHA256SUMS
