@@ -58,6 +58,10 @@ export interface PluginHandlers {
   artwork?: Handler;
   /** `{ params, workDir }` → `{ files: [{ path, metadata?, ... }] }` */
   download?: Handler;
+  /** `{ feed, cursor, limit }` → `{ title?, sections, nextCursor }` */
+  feed?: Handler;
+  /** `{ kind, externalId }` → `{ item, sections }` */
+  lookup?: Handler;
   /**
    * `{ action, inputs, context }` → `{ ok, message, next? }`, for the
    * manifest's `actions`. `inputs` holds the action's fields; `next:

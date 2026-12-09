@@ -102,7 +102,7 @@ export function parseAppleMusicUrl(input: string): AppleMusicLink | null {
   }
 }
 
-export type CatalogKind = "song" | "album" | "playlist";
+export type CatalogKind = "song" | "album" | "playlist" | "artist";
 
 export interface ExternalId {
   storefront: string;
@@ -110,7 +110,7 @@ export interface ExternalId {
   id: string;
 }
 
-const KINDS = new Set<CatalogKind>(["song", "album", "playlist"]);
+const KINDS = new Set<CatalogKind>(["song", "album", "playlist", "artist"]);
 
 export function formatExternalId(value: ExternalId): string {
   return `${value.storefront}:${value.kind}:${value.id}`;

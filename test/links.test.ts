@@ -116,7 +116,8 @@ describe("external ids", () => {
     for (const bad of [
       "",
       "us:song",
-      "us:artist:1",
+      "us:station:ra.1",
+      "us:artist:pl.x",
       "usa:song:1",
       "us:song:x",
       "us:playlist:123",

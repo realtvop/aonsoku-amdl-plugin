@@ -151,6 +151,24 @@ A bare wrapper-lite cannot sign in either way; sign in where it runs.
 Both kinds of wrapper can hold several accounts, one per storefront. Each
 account downloads from its own storefront.
 
+## Explore
+
+With a Companion that has Explore (P1), the plugin fills Discovery's
+landing page and its pages:
+
+- **Charts**: the storefront's top songs, albums and playlists, each with
+  See all.
+- **For You**: your Apple Music recommendations. They need the account's
+  `media-user-token` (the setting, or a wrapper-manager v2 or local wrapper
+  that hands it out, as for whole-song previews); without one the section
+  is not shown.
+- **Album, playlist and artist pages**: an album's or playlist's tracks to
+  preview and download, and an artist's top songs, albums, singles and
+  similar artists.
+
+Apple's public API has no New Releases list, so the plugin leaves that
+section to other plugins.
+
 ## Whole-song previews
 
 Whole songs need a `media-user-token`, the token music.apple.com keeps for

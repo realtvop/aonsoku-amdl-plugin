@@ -1,7 +1,8 @@
 /**
  * Apple Music's catalog (amp-api.music.apple.com) with the web player's
- * token: search, and single songs, albums and playlists for previews,
- * artwork and resolving song links.
+ * token: search, single songs, albums, playlists and artists for pages,
+ * previews, artwork and resolving song links, charts, and (with the
+ * listener's media-user-token) their recommendations.
  */
 import { PluginError } from "../protocol";
 import { type CatalogKind, type ExternalId, formatExternalId } from "./links";
@@ -33,20 +34,45 @@ export interface Resource {
     isrc?: string;
     releaseDate?: string;
     trackCount?: number;
+    trackNumber?: number;
+    discNumber?: number;
+    recordLabel?: string;
+    editorialNotes?: { short?: string; standard?: string };
+    /** Recommendations: `{ stringForDisplay }`. */
+    title?: { stringForDisplay?: string };
   };
-  relationships?: Record<string, { data?: Resource[] } | undefined>;
+  relationships?: Record<string, ResourceList | undefined>;
+  /** Artist views (`?views=`), by view name. */
+  views?: Record<string, View | undefined>;
 }
 
-interface Body {
+export interface ResourceList {
   data?: Resource[];
-  results?: Record<string, { data?: Resource[] } | undefined>;
+  /** The path of the next page. */
+  next?: string;
+}
+
+export interface View extends ResourceList {
+  attributes?: { title?: string };
+}
+
+/** One chart of `/charts`. */
+export interface Chart extends ResourceList {
+  name?: string;
+  chart?: string;
+}
+
+export interface Body {
+  data?: Resource[];
+  results?: Record<string, ResourceList | Chart[] | undefined>;
+  next?: string;
   errors?: { title?: string; detail?: string }[];
 }
 
 /** The search item the server lists, as in its `providers/types.ts`. */
 export interface SearchItem {
   externalId: string;
-  type: "track" | "album" | "playlist";
+  type: "track" | "album" | "playlist" | "artist";
   title: string;
   artist: string | null;
   album: string | null;
@@ -55,19 +81,47 @@ export interface SearchItem {
   sourceUrl: string | null;
   qualityHint: string | null;
   supportsInstantPreview: boolean;
+  artistId: string | null;
+  releaseDate: string | null;
+  trackCount: number | null;
+  trackNumber: number | null;
+  description: string | null;
 }
 
 const RESOURCE_TYPES: Record<CatalogKind, string> = {
   song: "songs",
   album: "albums",
   playlist: "playlists",
+  artist: "artists",
 };
 
-const SEARCH_GROUPS: Record<SearchItem["type"], string> = {
+const SEARCH_GROUPS: Record<"track" | "album" | "playlist", string> = {
   track: "songs",
   album: "albums",
   playlist: "playlists",
 };
+
+const ITEM_TYPES: Record<CatalogKind, SearchItem["type"]> = {
+  song: "track",
+  album: "album",
+  playlist: "playlist",
+  artist: "artist",
+};
+
+/** The artists an artist view lists, and the ones it holds. */
+export const ARTIST_VIEWS = [
+  "top-songs",
+  "latest-release",
+  "full-albums",
+  "singles",
+  "live-albums",
+  "compilation-albums",
+  "appears-on-albums",
+  "similar-artists",
+] as const;
+
+/** A page whose items Apple splits: at most this many in all. */
+const MAX_LIST = 500;
 
 /** Fills an artwork URL template (`{w}x{h}bb.{f}`) at a square size. */
 export function artworkUrl(artwork: Artwork | undefined, size = ARTWORK_SIZE) {
@@ -99,7 +153,22 @@ function kindOf(resource: Resource): CatalogKind | null {
   if (resource.type === "songs") return "song";
   if (resource.type === "albums") return "album";
   if (resource.type === "playlists") return "playlist";
+  if (resource.type === "artists") return "artist";
   return null;
+}
+
+/** Plain text from Apple's editorial notes, which may hold a little HTML. */
+function plainText(value: string | undefined): string | null {
+  const text = value
+    ?.replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .trim();
+  return text || null;
 }
 
 /** A catalog resource as a search item, or null for other types. */
@@ -111,13 +180,17 @@ export function toSearchItem(
   const attributes = resource.attributes;
   if (!kind || !attributes?.name) return null;
   const preview = attributes.previews?.[0]?.url;
+  const artist = resource.relationships?.artists?.data?.[0];
   return {
     externalId: formatExternalId({ storefront, kind, id: resource.id }),
-    type: kind === "song" ? "track" : kind,
+    type: ITEM_TYPES[kind],
     title: attributes.name,
     artist:
-      (kind === "playlist" ? attributes.curatorName : attributes.artistName) ??
-      null,
+      kind === "artist"
+        ? null
+        : ((kind === "playlist"
+            ? attributes.curatorName
+            : attributes.artistName) ?? null),
     album: kind === "song" ? (attributes.albumName ?? null) : null,
     durationSec: attributes.durationInMillis
       ? Math.round(attributes.durationInMillis / 1000)
@@ -126,6 +199,16 @@ export function toSearchItem(
     sourceUrl: attributes.url ?? null,
     qualityHint: qualityLabel(attributes.audioTraits),
     supportsInstantPreview: kind === "song" && Boolean(preview),
+    artistId:
+      artist && kind !== "artist"
+        ? formatExternalId({ storefront, kind: "artist", id: artist.id })
+        : null,
+    releaseDate: attributes.releaseDate ?? null,
+    trackCount: attributes.trackCount ?? null,
+    trackNumber: kind === "song" ? (attributes.trackNumber ?? null) : null,
+    description: plainText(
+      attributes.editorialNotes?.short ?? attributes.editorialNotes?.standard,
+    ),
   };
 }
 
@@ -141,6 +224,7 @@ export class Catalog {
     path: string,
     query: Record<string, string>,
     signal?: AbortSignal,
+    userToken?: string,
   ) {
     const url = new URL(path, API);
     for (const [key, value] of Object.entries(query)) {
@@ -155,12 +239,13 @@ export class Catalog {
           Referer: `${WEB_PLAYER}/`,
           "User-Agent": USER_AGENT,
           Accept: "application/json",
+          ...(userToken ? { "Music-User-Token": userToken } : {}),
         },
         signal: signal
           ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
           : AbortSignal.timeout(TIMEOUT_MS),
       });
-      if (response.status === 401 && attempt === 0) {
+      if (response.status === 401 && attempt === 0 && !userToken) {
         await response.body?.cancel();
         token = await this.options.token.renew(token);
         continue;
@@ -191,7 +276,7 @@ export class Catalog {
   async search(
     storefront: string,
     term: string,
-    type: SearchItem["type"],
+    type: keyof typeof SEARCH_GROUPS,
     limit: number,
     signal?: AbortSignal,
   ): Promise<SearchItem[]> {
@@ -205,14 +290,15 @@ export class Catalog {
       },
       signal,
     );
-    const found = body.results?.[group]?.data ?? [];
+    const found =
+      (body.results?.[group] as ResourceList | undefined)?.data ?? [];
     return found.flatMap((resource) => {
       const item = toSearchItem(resource, storefront);
       return item ? [item] : [];
     });
   }
 
-  /** One song, album or playlist; songs come with their albums. */
+  /** One song, album, playlist or artist; songs come with their albums. */
   async resource(id: ExternalId, signal?: AbortSignal): Promise<Resource> {
     const body = await this.#get(
       `/v1/catalog/${id.storefront}/${RESOURCE_TYPES[id.kind]}/${encodeURIComponent(id.id)}`,
@@ -223,5 +309,71 @@ export class Catalog {
     if (!found)
       throw new PluginError("NOT_FOUND", "Apple Music doesn't have this");
     return found;
+  }
+
+  /**
+   * An album or playlist with its tracks (all of them, up to 500), or an
+   * artist with its views. Albums and playlists come with their artists.
+   */
+  async page(id: ExternalId, signal?: AbortSignal): Promise<Resource> {
+    const query: Record<string, string> =
+      id.kind === "artist"
+        ? { views: ARTIST_VIEWS.join(",") }
+        : { include: "tracks,artists" };
+    const body = await this.#get(
+      `/v1/catalog/${id.storefront}/${RESOURCE_TYPES[id.kind]}/${encodeURIComponent(id.id)}`,
+      query,
+      signal,
+    );
+    const found = body.data?.[0];
+    if (!found)
+      throw new PluginError("NOT_FOUND", "Apple Music doesn't have this");
+    const tracks = found.relationships?.tracks;
+    while (tracks?.next && (tracks.data?.length ?? 0) < MAX_LIST) {
+      const next = await this.#get(tracks.next, {}, signal);
+      tracks.data = [...(tracks.data ?? []), ...(next.data ?? [])];
+      tracks.next = next.next;
+    }
+    return found;
+  }
+
+  /** The storefront's charts of the given types, from `offset`. */
+  async charts(
+    storefront: string,
+    types: readonly string[],
+    limit: number,
+    offset: number,
+    signal?: AbortSignal,
+  ): Promise<Record<string, Chart | undefined>> {
+    const body = await this.#get(
+      `/v1/catalog/${storefront}/charts`,
+      {
+        types: types.join(","),
+        limit: String(Math.max(1, Math.min(50, limit))),
+        ...(offset > 0 ? { offset: String(offset) } : {}),
+      },
+      signal,
+    );
+    const charts: Record<string, Chart | undefined> = {};
+    for (const type of types) {
+      const found = body.results?.[type];
+      charts[type] = Array.isArray(found) ? found[0] : undefined;
+    }
+    return charts;
+  }
+
+  /** The listener's recommendations, with their contents. */
+  async recommendations(
+    userToken: string,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<Resource[]> {
+    const body = await this.#get(
+      "/v1/me/recommendations",
+      { limit: String(Math.max(1, Math.min(30, limit))) },
+      signal,
+      userToken,
+    );
+    return body.data ?? [];
   }
 }

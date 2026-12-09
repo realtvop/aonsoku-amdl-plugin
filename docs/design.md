@@ -27,7 +27,8 @@ aonsoku-amdl-plugin/
   src/apple/                  Apple Music API client (amp-api.music.apple.com)
     links.ts                  music.apple.com links and "<sf>:<kind>:<id>" external ids
     token.ts                  developer token scraped from music.apple.com bundle, cached in dataDir
-    catalog.ts                search, resources, Apple resources → search items (P1+: charts, stations, …)
+    catalog.ts                search, resources, pages, charts, recommendations → items
+    browse.ts                 feed sections and provider pages from catalog answers (P1)
   src/amdl/                   the download engine
     binary.ts                 AMDL release manager (download, SHA256SUMS, unpack, update within 2.x)
     engine.ts                 private `amdl serve` on 127.0.0.1, its config, its /api/v1 client
@@ -220,7 +221,7 @@ only its commit memory.
 | Phase | Scope | Touches |
 |---|---|---|
 | **P0** | Plugin: search, preview, artwork, download through the AMDL engine; workflow in README | plugin repo only |
-| **P1** | `lookup` + `feeds` + plugin workflows + `recommendedWorkflows`; Search → Explore with its landing page, See all and provider pages (web, Apple) | companion-server, core companion schemas, `src/`, `ios/` |
+| **P1** | `lookup` + `feeds` + plugin workflows + `recommendedWorkflows`; Search → Explore with its landing page, See all and provider pages (web, Apple). Built as `GET /v1/discovery/explore`, `/feeds/:provider/:feed` and `/items/:provider/:kind/:id`; Apple serves `charts` (`/charts`, cursor `<type>:<offset>`) and `for-you` (`/me/recommendations`, needs the media-user-token), and album, playlist and artist pages; Apple has no public new-releases list | companion-server, core companion schemas, `src/`, `ios/` |
 | **P2** | `stations` + `recommend` + Discovery Station mixer; queue continuation on every playback stack | + core Queue, Android, iOS |
 | **P3** | `releases` + `match`: New from your artists, Not in your library, lossless upgrade, watched artists with a 6-hourly check and run notifications | + Home, artist pages |
 

@@ -31,6 +31,16 @@ import {
 import { AmdlError, Engine, type EngineConfig } from "./amdl/engine";
 import { NativeWrapper } from "./amdl/wrapper";
 import {
+  artistPage,
+  CHART_TYPES,
+  chartPage,
+  chartSections,
+  listPage,
+  parseChartCursor,
+  recommendationSections,
+  type Seen,
+} from "./apple/browse";
+import {
   Catalog,
   type Resource,
   type SearchItem,
@@ -595,6 +605,97 @@ async function artwork(params: Record<string, unknown>, context: CallContext) {
   return item?.artworkUrl ? { url: item.artworkUrl } : null;
 }
 
+/** Feed and page items, kept for their artwork and previews. */
+const seenItem: Seen = (item, resource) => remember(item.externalId, resource);
+
+async function feed(params: Record<string, unknown>, context: CallContext) {
+  noteServices(params.services);
+  const limit = Math.max(1, Math.min(50, Number(params.limit) || 12));
+  const cursor =
+    typeof params.cursor === "string" && params.cursor ? params.cursor : null;
+  const storefront = settings.storefront;
+  switch (params.feed) {
+    case "charts": {
+      if (!cursor) {
+        const charts = await catalog.charts(
+          storefront,
+          CHART_TYPES,
+          limit,
+          0,
+          context.signal,
+        );
+        return {
+          sections: chartSections(charts, storefront, seenItem),
+          nextCursor: null,
+        };
+      }
+      const at = parseChartCursor(cursor);
+      if (!at) throw new PluginError("INVALID_INPUT", "Not a chart cursor");
+      const charts = await catalog.charts(
+        storefront,
+        [at.type],
+        limit,
+        at.offset,
+        context.signal,
+      );
+      return chartPage(
+        at.type,
+        at.offset,
+        charts[at.type],
+        storefront,
+        seenItem,
+      );
+    }
+    case "for-you": {
+      // Recommendations need the listener's token; without one, or when
+      // Apple refuses it, For You is simply not there.
+      if (cursor) return { sections: [], nextCursor: null };
+      const userToken = await tokens.get(context.signal).catch(() => null);
+      if (!userToken) return { sections: [], nextCursor: null };
+      try {
+        const recommendations = await catalog.recommendations(
+          userToken,
+          10,
+          context.signal,
+        );
+        return {
+          sections: recommendationSections(
+            recommendations,
+            tokens.region ?? storefront,
+            limit,
+            seenItem,
+          ),
+          nextCursor: null,
+        };
+      } catch (error) {
+        console.error(`For You: ${(error as Error).message}`);
+        return { sections: [], nextCursor: null };
+      }
+    }
+    default:
+      throw new PluginError("NOT_SUPPORTED", `No feed ${String(params.feed)}`);
+  }
+}
+
+async function lookup(params: Record<string, unknown>, context: CallContext) {
+  noteServices(params.services);
+  const id = parseExternalId(params.externalId);
+  if (!id || id.kind !== params.kind) {
+    throw new PluginError(
+      "INVALID_INPUT",
+      `Not an Apple Music ${String(params.kind)}`,
+    );
+  }
+  const resource = await catalog.page(id, context.signal);
+  const page =
+    id.kind === "artist"
+      ? artistPage(resource, id.storefront, seenItem)
+      : listPage(resource, id.storefront, seenItem);
+  if (!page)
+    throw new PluginError("NOT_FOUND", "Apple Music doesn't have this");
+  return page;
+}
+
 /** The link AMDL downloads for what the user gave, and its lock key. */
 async function downloadTarget(input: string, signal: AbortSignal) {
   const link = parseAppleMusicUrl(input);
@@ -878,6 +979,8 @@ await runPlugin({
   preview,
   artwork,
   download,
+  feed,
+  lookup,
   action,
 });
 helper.stop();

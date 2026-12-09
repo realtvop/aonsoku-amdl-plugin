@@ -110,6 +110,11 @@ describe("catalog mapping", () => {
       sourceUrl: "https://music.apple.com/us/album/x/617154241?i=617154366",
       qualityHint: "Hi-Res Lossless",
       supportsInstantPreview: true,
+      artistId: null,
+      releaseDate: null,
+      trackCount: null,
+      trackNumber: null,
+      description: null,
     });
     const playlist = toSearchItem(
       {
@@ -129,6 +134,16 @@ describe("catalog mapping", () => {
     expect(
       toSearchItem(
         { id: "1", type: "artists", attributes: { name: "X" } },
+        "us",
+      ),
+    ).toMatchObject({
+      externalId: "us:artist:1",
+      type: "artist",
+      artist: null,
+    });
+    expect(
+      toSearchItem(
+        { id: "ra.1", type: "stations", attributes: { name: "X" } },
         "us",
       ),
     ).toBeNull();
