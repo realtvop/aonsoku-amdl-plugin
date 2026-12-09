@@ -33,6 +33,7 @@ export interface Resource {
     previews?: { url?: string }[];
     isrc?: string;
     releaseDate?: string;
+    genreNames?: string[];
     trackCount?: number;
     trackNumber?: number;
     discNumber?: number;
@@ -313,6 +314,43 @@ export class Catalog {
     const found = body.data?.[0];
     if (!found)
       throw new PluginError("NOT_FOUND", "Apple Music doesn't have this");
+    return found;
+  }
+
+  /**
+   * Songs with their albums from a storefront, in `language` (Apple's `l`)
+   * when given, with the anonymous web token only: no account is asked, so
+   * any storefront answers. Songs the storefront lacks are left out. A
+   * language Apple refuses is dropped for that storefront's own.
+   */
+  async songs(
+    storefront: string,
+    ids: string[],
+    language: string | null,
+    signal?: AbortSignal,
+  ): Promise<Resource[]> {
+    const found: Resource[] = [];
+    for (let start = 0; start < ids.length; start += 100) {
+      const query: Record<string, string> = {
+        ids: ids.slice(start, start + 100).join(","),
+        include: "albums",
+      };
+      const path = `/v1/catalog/${storefront}/songs`;
+      let body: Body;
+      try {
+        body = await this.#get(
+          path,
+          language ? { ...query, l: language } : query,
+          signal,
+        );
+      } catch (error) {
+        if (!language || !(error instanceof PluginError)) throw error;
+        if (error.code === "NOT_FOUND") continue;
+        if (!/ 400/.test(error.message)) throw error;
+        body = await this.#get(path, query, signal);
+      }
+      found.push(...(body.data ?? []));
+    }
     return found;
   }
 

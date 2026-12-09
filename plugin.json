@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/realtvop/aonsoku-reborn/main/companion-server/plugin.schema.json",
   "id": "apple-music",
   "name": "Apple Music",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "description": "Search Apple Music, preview whole songs in the web player's AAC, and download them in Lossless ALAC (up to 24-bit/192 kHz), Dolby Atmos or AAC with AMDL. Needs an Apple Music subscription and a wrapper signed in to it.",
   "homepage": "https://github.com/realtvop/aonsoku-amdl-plugin",
   "repository": "realtvop/aonsoku-amdl-plugin",
@@ -32,6 +32,20 @@
       "description": "Two-letter Apple Music country code to search in, such as us, jp or cn. Links keep their own storefront.",
       "default": "us",
       "placeholder": "us"
+    },
+    {
+      "key": "metadata_storefront",
+      "type": "string",
+      "label": "Metadata storefront",
+      "description": "The storefront whose names go into downloaded songs' tags (title, artist, album, album artist, genre, numbers, year), such as jp for Japanese names. They are read without your account, so any storefront works whatever region the wrapper's account is in. Empty uses the storefront of the link or search result. A song this storefront lacks keeps the names AMDL wrote.",
+      "placeholder": "jp"
+    },
+    {
+      "key": "metadata_language",
+      "type": "string",
+      "label": "Metadata language",
+      "description": "With the storefront above: the language to ask it for, such as en-US, ja-JP or zh-Hant-TW. Apple only answers in a language that storefront offers (most offer English and their own language); otherwise in its own. Empty uses the storefront's own language. Leaving both empty keeps the names AMDL writes, which come from the account's region.",
+      "placeholder": "ja-JP"
     },
     {
       "key": "wrapper",
@@ -72,25 +86,128 @@
       "key": "quality",
       "type": "select",
       "label": "Default quality",
-      "description": "What a download asks for first when its workflow does not say. Each falls back to the next: Dolby Atmos to Lossless, Lossless to AAC.",
-      "options": ["alac", "atmos", "aac"],
+      "description": "What a download asks for when its workflow leaves Quality at default. Each falls back to the next: Dolby Atmos to Lossless, Lossless to AAC. custom uses Codec order below.",
+      "options": ["alac", "atmos", "aac", "custom"],
       "default": "alac"
+    },
+    {
+      "key": "codec_order",
+      "type": "string",
+      "label": "Codec order",
+      "description": "With Default quality set to custom: the codecs to try, first choice first, separated by commas. alac (Lossless), ec3 (Dolby Atmos), ac3 (Dolby Digital), aac (256 kbps), aac-binaural (spatial AAC for headphones), aac-downmix (Dolby stereo downmix) and aac-lc (the web player's AAC). Empty uses Lossless's order.",
+      "placeholder": "alac, ec3, aac, aac-lc"
+    },
+    {
+      "key": "codec_fallback",
+      "type": "boolean",
+      "label": "Fall back to the next codec",
+      "description": "When the first codec is missing or fails, try the next one in the order. Off, a song Apple lacks in the first codec is not downloaded.",
+      "default": true
     },
     {
       "key": "max_sample_rate",
       "type": "select",
       "label": "Highest lossless sample rate",
-      "description": "Hi-Res Lossless goes up to 192000 Hz; 48000 keeps files at CD-like sizes.",
+      "description": "Hi-Res Lossless goes up to 192000 Hz; 48000 keeps files at CD-like sizes. Used when a workflow leaves it at default.",
       "options": ["192000", "96000", "48000", "44100"],
       "default": "192000"
+    },
+    {
+      "key": "max_bit_depth",
+      "type": "select",
+      "label": "Highest lossless bit depth",
+      "description": "24 keeps Hi-Res Lossless; 16 takes only 16-bit Lossless (CD quality), skipping songs Apple has only in 24-bit unless they fall back.",
+      "options": ["24", "16"],
+      "default": "24"
     },
     {
       "key": "lyrics",
       "type": "select",
       "label": "Lyrics",
-      "description": "Synced lyrics saved with each song: line by line, word by word (enhanced LRC, where Apple has it), or none.",
+      "description": "Synced lyrics embedded in each song: line by line, word by word (enhanced LRC, where Apple has it), or none.",
       "options": ["line", "word", "none"],
       "default": "line"
+    },
+    {
+      "key": "lyrics_extras",
+      "type": "select",
+      "label": "Lyrics translation",
+      "description": "Adds each line's translation (in Metadata language, or the storefront's) and its romanization (romaji, pinyin, Korean romanization…) as extra lines at the same time, where Apple has them.",
+      "options": ["none", "translation", "pronunciation", "both"],
+      "default": "none"
+    },
+    {
+      "key": "cover_size",
+      "type": "select",
+      "label": "Cover size",
+      "description": "The embedded artwork's size in pixels; when Apple lacks it, the next smaller size.",
+      "options": ["5000x5000", "3000x3000", "1400x1400", "600x600"],
+      "default": "5000x5000"
+    },
+    {
+      "key": "cover_format",
+      "type": "select",
+      "label": "Cover format",
+      "description": "jpg is smaller; png is lossless and much larger.",
+      "options": ["jpg", "png"],
+      "default": "jpg"
+    },
+    {
+      "key": "embed_cover",
+      "type": "boolean",
+      "label": "Embed cover",
+      "description": "Put the album artwork into each file.",
+      "default": true
+    },
+    {
+      "key": "artist_separator",
+      "type": "string",
+      "label": "Artist separator",
+      "description": "Joins several credited artists in the artist and album artist tags, such as \"; \" so Navidrome lists each. Empty keeps Apple's own text (\"A & B\"). Files always carry each artist in their ARTISTS tags too.",
+      "placeholder": "; "
+    },
+    {
+      "key": "check_integrity",
+      "type": "boolean",
+      "label": "Check files",
+      "description": "Verify every downloaded file and repair Apple's known Lossless glitches; a damaged file is downloaded again.",
+      "default": true
+    },
+    {
+      "key": "alac_repair",
+      "type": "select",
+      "label": "Lossless glitch repair",
+      "description": "For Lossless files Apple encoded with damaged frames: end_only fixes only the frame structure and keeps every sample bit-exact; conceal also smooths the damaged samples to remove the audible click (lossy at those points).",
+      "options": ["end_only", "conceal"],
+      "default": "end_only"
+    },
+    {
+      "key": "running_jobs",
+      "type": "number",
+      "label": "Albums at once",
+      "description": "Albums or playlists AMDL downloads at the same time (1–32).",
+      "default": 2
+    },
+    {
+      "key": "parallel_downloads",
+      "type": "number",
+      "label": "Songs at once",
+      "description": "Songs transferred at the same time across all downloads (1–64). Fewer uses less memory and temporary space.",
+      "default": 16
+    },
+    {
+      "key": "max_attempts",
+      "type": "number",
+      "label": "Tries per step",
+      "description": "How many times a download tries each step (details, cover, lyrics, each codec) before giving up (1–10).",
+      "default": 3
+    },
+    {
+      "key": "media_cdn_ip",
+      "type": "string",
+      "label": "Media CDN address",
+      "description": "An IPv4 or IPv6 address of Apple's audio CDN to connect to instead of looking it up, for when the nearest one is slow. Empty uses DNS.",
+      "placeholder": "17.253.85.134"
     },
     {
       "key": "catalog_proxy",

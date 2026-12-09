@@ -13,6 +13,40 @@ const START_TIMEOUT_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const STOP_GRACE_MS = 10_000;
 
+/** How AMDL writes files: everything in its config a download cannot override. */
+export interface DownloadOptions {
+  /** Joins several credited artists in the artist tags; empty keeps Apple's own text. */
+  artistSeparator: string;
+  coverSize: string;
+  coverFormat: "jpg" | "png";
+  embedCover: boolean;
+  lyricsExtras: ("translation" | "pronunciation")[];
+  checkIntegrity: boolean;
+  alacRepair: "end_only" | "conceal";
+  /** Tracks transferred at once across all downloads (1–64). */
+  parallelDownloads: number;
+  /** Albums or playlists downloading at once (1–32). */
+  runningJobs: number;
+  /** Tries of each step within one download (1–10). */
+  maxAttempts: number;
+  /** An Apple media CDN address to use instead of DNS; empty uses DNS. */
+  mediaCdnIp: string;
+}
+
+export const DEFAULT_DOWNLOAD_OPTIONS: DownloadOptions = {
+  artistSeparator: "",
+  coverSize: "5000x5000",
+  coverFormat: "jpg",
+  embedCover: true,
+  lyricsExtras: [],
+  checkIntegrity: true,
+  alacRepair: "end_only",
+  parallelDownloads: 16,
+  runningJobs: 2,
+  maxAttempts: 3,
+  mediaCdnIp: "",
+};
+
 export interface EngineConfig {
   /** The wrapper to use; ignored when `local` is set. */
   wrapperUrl: string;
@@ -20,6 +54,8 @@ export interface EngineConfig {
   storefront: string;
   lyrics: "line" | "word" | "none";
   catalogProxy: string | null;
+  /** Missing keys keep `DEFAULT_DOWNLOAD_OPTIONS`. */
+  download?: Partial<DownloadOptions>;
   /**
    * AMDL's own wrapper on this machine: the folder its runtime and accounts
    * live in, and the runtime archive to import when it changes.
@@ -51,6 +87,8 @@ export function renderConfig(
   dirs: { root: string; port: number },
 ): string {
   const lyricsOn = config.lyrics !== "none";
+  const options = { ...DEFAULT_DOWNLOAD_OPTIONS, ...config.download };
+  const list = (values: string[]) => `[${values.map(q).join(", ")}]`;
   return [
     "server:",
     `  listen: ${q(`127.0.0.1:${dirs.port}`)}`,
@@ -67,9 +105,12 @@ export function renderConfig(
     "  motion_artwork_enabled: false",
     `  proxy: ${q(config.catalogProxy ?? "")}`,
     "download:",
-    '  quality_priority: ["alac", "aac", "aac-lc"]',
+    // Each download overrides these; codecs every AMDL 2 release knows.
+    '  quality_priority: ["alac", "aac"]',
     "  codec_alternative: true",
-    "  max_running_jobs: 2",
+    `  max_running_jobs: ${options.runningJobs}`,
+    `  max_parallel_downloads: ${options.parallelDownloads}`,
+    `  max_attempts: ${options.maxAttempts}`,
     `  downloads_dir: ${q(path.join(dirs.root, "downloads"))}`,
     `  temp_dir: ${q(path.join(dirs.root, "tmp"))}`,
     "  overwrite_existing: true",
@@ -77,13 +118,20 @@ export function renderConfig(
     '  library_path_format: "library/{AlbumId}/{SongNumber:02d}. {SongName}"',
     '  playlist_path_format: "playlists/{PlaylistId}/{SongNumber:02d}. {SongName}"',
     '  station_path_format: "stations/{StationId}/{SongNumber:02d}. {SongName}"',
-    "  embed_cover: true",
+    `  artist_separator: ${q(options.artistSeparator)}`,
+    `  cover_size: ${q(options.coverSize)}`,
+    `  cover_format: ${q(options.coverFormat)}`,
+    `  embed_cover: ${options.embedCover}`,
     "  save_album_cover: false",
     "  save_artist_cover: false",
     "  save_playlist_cover: false",
     `  embed_lyrics: ${lyricsOn}`,
     `  lyrics_files: ${lyricsOn ? '["lrc"]' : "[]"}`,
     `  lyrics_timing: ${q(config.lyrics === "word" ? "word" : "line")}`,
+    `  lyrics_extras: ${list(lyricsOn ? options.lyricsExtras : [])}`,
+    `  check_integrity: ${options.checkIntegrity}`,
+    `  alac_escape_repair: ${q(options.alacRepair)}`,
+    `  media_cdn_ip: ${q(options.mediaCdnIp)}`,
     "library_sync:",
     "  enabled: false",
     "",

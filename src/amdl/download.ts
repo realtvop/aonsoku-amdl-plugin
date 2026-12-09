@@ -24,7 +24,34 @@ const CANCEL_WAIT_MS = 20_000;
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 const FINISHED_ITEM = new Set(["completed", "skipped_existing"]);
 
-export type Quality = "alac" | "atmos" | "aac";
+/** A preset codec order, or `custom` for the Codec order setting's. */
+export type Quality = "alac" | "atmos" | "aac" | "custom";
+
+/** The codecs AMDL 2.3 takes in `quality_priority`. */
+export const CODECS = new Set([
+  "alac",
+  "ec3",
+  "ac3",
+  "aac",
+  "aac-binaural",
+  "aac-downmix",
+  "aac-lc",
+]);
+
+const PRESETS: Record<Exclude<Quality, "custom">, string[]> = {
+  alac: ["alac", "aac", "aac-lc"],
+  atmos: ["ec3", "alac", "aac", "aac-lc"],
+  aac: ["aac", "aac-lc"],
+};
+
+/** The known codecs of a comma- or space-separated list, once each, in order. */
+export function parseCodecs(value: unknown): string[] {
+  const codecs = String(value ?? "")
+    .toLowerCase()
+    .split(/[\s,]+/)
+    .filter((codec) => CODECS.has(codec));
+  return [...new Set(codecs)];
+}
 
 export interface Overrides {
   quality_priority: string[];
@@ -33,22 +60,29 @@ export interface Overrides {
   alac_max_bit_depth: number;
 }
 
-/** AMDL's quality overrides for a quality choice and a sample-rate cap. */
-export function qualityOverrides(
-  quality: Quality,
-  maxSampleRate: number,
-): Overrides {
+export interface QualityChoice {
+  quality: Quality;
+  /** The order for `custom`; empty falls back to Lossless's. */
+  codecs?: string[];
+  /** Whether a codec Apple lacks falls back to the next one. */
+  fallback?: boolean;
+  maxSampleRate: number;
+  maxBitDepth?: number;
+}
+
+/** AMDL's quality overrides for one download. */
+export function qualityOverrides(choice: QualityChoice): Overrides {
   const priority =
-    quality === "atmos"
-      ? ["ec3", "alac", "aac", "aac-lc"]
-      : quality === "aac"
-        ? ["aac", "aac-lc"]
-        : ["alac", "aac", "aac-lc"];
+    choice.quality === "custom"
+      ? choice.codecs?.length
+        ? choice.codecs
+        : PRESETS.alac
+      : PRESETS[choice.quality];
   return {
-    quality_priority: priority,
-    codec_alternative: true,
-    alac_max_sample_rate: maxSampleRate,
-    alac_max_bit_depth: 24,
+    quality_priority: [...priority],
+    codec_alternative: choice.fallback ?? true,
+    alac_max_sample_rate: choice.maxSampleRate,
+    alac_max_bit_depth: choice.maxBitDepth ?? 24,
   };
 }
 

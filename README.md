@@ -204,15 +204,43 @@ Set **Previews** to `clip` to never fetch whole songs.
 | Wrapper source | `remote` (a wrapper-manager you run) or `local` (AMDL's own wrapper, downloaded for this server). 0.2.0's `external` reads as `remote`. |
 | Wrapper address | With a remote wrapper: the wrapper the downloads use. When empty, the `apple-music-wrapper` service is used. |
 | Wrapper key | The key a gateway in front of the wrapper checks, if any. |
-| Quality | `alac` (lossless, falling back to AAC), `atmos` (Dolby Atmos, falling back to ALAC then AAC) or `aac`. A workflow input can override it per run. |
-| Highest ALAC sample rate | Caps hi-res downloads, such as 48 kHz for players that cannot play 192 kHz. |
-| Lyrics | `line` or `word` synced lyrics, embedded and saved as `.lrc`; or `none`. |
+| Metadata storefront | The storefront whose names go into downloaded songs' tags, such as `jp` for Japanese names. See [Tags in another region's language](#tags-in-another-regions-language). |
+| Metadata language | The language to ask that storefront for, such as `en-US` or `zh-Hant-TW`; empty is its own. |
+| Default quality | `alac` (lossless, falling back to AAC), `atmos` (Dolby Atmos, falling back to ALAC then AAC), `aac`, or `custom` for Codec order. Used when a workflow leaves Quality at `default`. |
+| Codec order | With `custom`: the codecs to try in order, from `alac`, `ec3` (Atmos), `ac3`, `aac`, `aac-binaural`, `aac-downmix` and `aac-lc`. |
+| Fall back to the next codec | Off, a song Apple lacks in the first codec is not downloaded. |
+| Highest lossless sample rate | Caps hi-res downloads, such as 48 kHz for players that cannot play 192 kHz. |
+| Highest lossless bit depth | `24`, or `16` for CD-quality Lossless only. |
+| Lyrics | `line` or `word` synced lyrics, embedded; or `none`. |
+| Lyrics translation | Adds each line's translation, romanization, or both, where Apple has them. |
+| Cover size, Cover format, Embed cover | The embedded artwork: 5000 to 600 pixels, `jpg` or `png`, or none. |
+| Artist separator | Joins several credited artists in the artist tags, such as `; `; empty keeps Apple's "A & B". |
+| Check files, Lossless glitch repair | Verify each file; for Apple's damaged Lossless frames, fix only the structure (`end_only`) or also smooth the click (`conceal`). |
+| Albums at once, Songs at once, Tries per step | AMDL's concurrency and retries (defaults 2, 16 and 3). |
+| Media CDN address | An Apple audio CDN IP to use instead of DNS. |
 | Previews | `full` (whole songs, falling back to clips) or `clip` (30-second clips only). |
 | Media user token | The `media-user-token` for whole-song previews; empty asks a wrapper-manager v2 instead. |
 | Catalog proxy | An `http://`, `https://` or `socks5://` proxy for Apple Music and GitHub requests, for regions where they are blocked. |
 
 Changing a setting restarts the plugin and its engine. A download in
 progress is lost, so wait for it to end first.
+
+AMDL's file layout, standalone cover files, animated covers and `.ttml`
+lyrics are not offered: the server names and files each song itself on
+import.
+
+### Tags in another region's language
+
+AMDL reads song details with the signed-in account, and Apple serves an
+account only its own region, so its tags are in that region's names (AMDL
+2.3 also asks for Simplified Chinese where the region offers it). With
+Metadata storefront or Metadata language set, the plugin reads each
+downloaded song again from that storefront with the anonymous web token,
+which any storefront answers, and returns its title, artist, album, album
+artist, genre, track and disc numbers and year as the file's metadata.
+The workflow's Write tags step writes them into the file. A song the
+storefront lacks keeps AMDL's tags. Lyrics and their translation still
+come from the account.
 
 ### Actions
 
@@ -243,12 +271,15 @@ Companion's workflow editor. Its inputs are:
 
 - `url`: a song, album, playlist or station link. Artist links, music
   videos and private library playlists are refused.
-- `quality` and `max_sample_rate`: override the plugin's settings for this
-  run.
+- `quality` and `max_sample_rate`: `default` uses the plugin's settings;
+  anything else overrides them for this run.
 - `auto_import`: imports into Navidrome without review.
 
-AMDL already writes complete tags, artwork and lyrics, so the workflow has
-no metadata or lyrics steps.
+AMDL writes complete tags, artwork and lyrics. The Write tags step
+(`builtin/metadata-normalize`, which needs `python3` with mutagen on the
+server) puts the plugin's localized names into the files; without
+Metadata storefront or language it rewrites AMDL's own. Re-paste the
+workflow after updating to 0.6.0 to get it.
 
 ## Develop
 

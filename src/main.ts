@@ -24,11 +24,19 @@ import {
 import { ManagedAmdl, versionOf } from "./amdl/binary";
 import {
   AmdlDownloader,
+  type DownloadedFile,
   explain,
+  parseCodecs,
   type Quality,
   qualityOverrides,
 } from "./amdl/download";
-import { AmdlError, Engine, type EngineConfig } from "./amdl/engine";
+import {
+  AmdlError,
+  DEFAULT_DOWNLOAD_OPTIONS,
+  type DownloadOptions,
+  Engine,
+  type EngineConfig,
+} from "./amdl/engine";
 import { NativeWrapper } from "./amdl/wrapper";
 import {
   artistPage,
@@ -54,6 +62,7 @@ import {
   parseExternalId,
 } from "./apple/links";
 import { cachedRadioSource, recommendSongs } from "./apple/radio";
+import { songIdOf, songTags } from "./apple/tags";
 import { WebToken } from "./apple/token";
 import {
   type CallContext,
@@ -70,7 +79,8 @@ import { AccountTokens } from "./web/tokens";
 
 /** The managed service the README's config.toml example declares. */
 const WRAPPER_SERVICE = "apple-music-wrapper";
-const QUALITIES = new Set<Quality>(["alac", "atmos", "aac"]);
+const QUALITIES = new Set<Quality>(["alac", "atmos", "aac", "custom"]);
+const COVER_SIZES = new Set(["5000x5000", "3000x3000", "1400x1400", "600x600"]);
 const SAMPLE_RATES = new Set([44100, 48000, 96000, 192000]);
 const CACHE_LIMIT = 2000;
 const manifest = (await Bun.file(
@@ -90,8 +100,17 @@ interface Settings {
   wrapperUrl: string | null;
   wrapperToken: string | null;
   quality: Quality;
+  /** The order for the `custom` quality. */
+  codecs: string[];
+  codecFallback: boolean;
   maxSampleRate: number;
+  maxBitDepth: number;
   lyrics: "line" | "word" | "none";
+  /** Where tags come from; null keeps the download link's storefront. */
+  metadataStorefront: string | null;
+  /** Apple's `l` for tags; null is the storefront's own language. */
+  metadataLanguage: string | null;
+  download: DownloadOptions;
   catalogProxy: string | null;
   preview: "full" | "clip";
   mediaUserToken: string | null;
@@ -103,8 +122,14 @@ let settings: Settings = {
   wrapperUrl: null,
   wrapperToken: null,
   quality: "alac",
+  codecs: [],
+  codecFallback: true,
   maxSampleRate: 192000,
+  maxBitDepth: 24,
   lyrics: "line",
+  metadataStorefront: null,
+  metadataLanguage: null,
+  download: DEFAULT_DOWNLOAD_OPTIONS,
   catalogProxy: null,
   preview: "full",
   mediaUserToken: null,
@@ -194,6 +219,66 @@ function httpUrl(
   }
 }
 
+/** A whole number setting within `min`–`max`, or `fallback`. */
+function count(value: unknown, min: number, max: number, fallback: number) {
+  const number = Number(value);
+  if (value === "" || value == null || !Number.isFinite(number))
+    return fallback;
+  return Math.min(max, Math.max(min, Math.round(number)));
+}
+
+/** A text setting, trimmed and on one line. */
+function text(value: unknown): string {
+  return typeof value === "string" ? value.replace(/[\r\n]+/g, " ").trim() : "";
+}
+
+function flag(value: unknown, fallback: boolean): boolean {
+  if (typeof value === "boolean") return value;
+  if (value === "true") return true;
+  if (value === "false") return false;
+  return fallback;
+}
+
+/** A language tag such as ja, ja-JP or zh-Hans_CN, or empty. */
+function languageTag(value: unknown): string {
+  const tag = text(value);
+  return /^[A-Za-z]{2,3}([-_][A-Za-z0-9]{2,8}){0,3}$/.test(tag) ? tag : "";
+}
+
+function downloadOptions(values: Record<string, unknown>): DownloadOptions {
+  const defaults = DEFAULT_DOWNLOAD_OPTIONS;
+  const extras = String(values.lyrics_extras ?? "");
+  const cdn = text(values.media_cdn_ip);
+  return {
+    artistSeparator:
+      typeof values.artist_separator === "string"
+        ? values.artist_separator.replace(/[\r\n]+/g, "")
+        : "",
+    coverSize: COVER_SIZES.has(String(values.cover_size))
+      ? String(values.cover_size)
+      : defaults.coverSize,
+    coverFormat: values.cover_format === "png" ? "png" : "jpg",
+    embedCover: flag(values.embed_cover, true),
+    lyricsExtras:
+      extras === "both"
+        ? ["translation", "pronunciation"]
+        : extras === "translation" || extras === "pronunciation"
+          ? [extras]
+          : [],
+    checkIntegrity: flag(values.check_integrity, true),
+    alacRepair: values.alac_repair === "conceal" ? "conceal" : "end_only",
+    parallelDownloads: count(
+      values.parallel_downloads,
+      1,
+      64,
+      defaults.parallelDownloads,
+    ),
+    runningJobs: count(values.running_jobs, 1, 32, defaults.runningJobs),
+    maxAttempts: count(values.max_attempts, 1, 10, defaults.maxAttempts),
+    mediaCdnIp: /^[0-9A-Fa-f.:]+$/.test(cdn) ? cdn : "",
+  };
+}
+
 function parseSettings(values: Record<string, unknown>): Settings {
   const quality = String(values.quality ?? "");
   const rate = Number(values.max_sample_rate);
@@ -207,8 +292,16 @@ function parseSettings(values: Record<string, unknown>): Settings {
         ? values.wrapper_token.trim()
         : null,
     quality: QUALITIES.has(quality as Quality) ? (quality as Quality) : "alac",
+    codecs: parseCodecs(values.codec_order),
+    codecFallback: flag(values.codec_fallback, true),
     maxSampleRate: SAMPLE_RATES.has(rate) ? rate : 192000,
+    maxBitDepth: Number(values.max_bit_depth) === 16 ? 16 : 24,
     lyrics: lyrics === "word" || lyrics === "none" ? lyrics : "line",
+    metadataStorefront: text(values.metadata_storefront)
+      ? normalizeStorefront(values.metadata_storefront, "") || null
+      : null,
+    metadataLanguage: languageTag(values.metadata_language) || null,
+    download: downloadOptions(values),
     catalogProxy: httpUrl(values.catalog_proxy, [
       "http:",
       "https:",
@@ -253,6 +346,7 @@ function engineConfig(wrapper: string): EngineConfig {
     storefront: settings.storefront,
     lyrics: settings.lyrics,
     catalogProxy: settings.catalogProxy,
+    download: settings.download,
   };
 }
 
@@ -875,6 +969,7 @@ async function download(params: Record<string, unknown>, context: CallContext) {
   const workDir = String(params.workDir ?? "");
   if (!workDir) throw new PluginError("INVALID_INPUT", "No work folder");
   const url = String(input.url ?? "").trim();
+  // A workflow's "default" (or nothing) leaves these to the settings.
   const quality = QUALITIES.has(input.quality as Quality)
     ? (input.quality as Quality)
     : settings.quality;
@@ -892,7 +987,13 @@ async function download(params: Record<string, unknown>, context: CallContext) {
       {
         url: target.url,
         lockKey: target.lockKey,
-        overrides: qualityOverrides(quality, maxSampleRate),
+        overrides: qualityOverrides({
+          quality,
+          codecs: settings.codecs,
+          fallback: settings.codecFallback,
+          maxSampleRate,
+          maxBitDepth: settings.maxBitDepth,
+        }),
         workDir,
         sourceUrl: url,
         storefront: target.storefront,
@@ -903,11 +1004,59 @@ async function download(params: Record<string, unknown>, context: CallContext) {
         progress: context.progress,
       },
     );
+    await localizeTags(files, target.storefront, context);
     return { files };
   } catch (error) {
     throw error instanceof AmdlError ? explain(error) : error;
   } finally {
     engine.active--;
+  }
+}
+
+/**
+ * With Metadata storefront or language set, replaces the downloaded songs'
+ * names with the catalog's in that storefront and language, read without
+ * an account (Apple serves an account only its own region). A song the
+ * storefront lacks keeps AMDL's tags; a failed lookup keeps them all.
+ */
+async function localizeTags(
+  files: DownloadedFile[],
+  linkStorefront: string,
+  context: CallContext,
+) {
+  const { metadataStorefront, metadataLanguage } = settings;
+  if (!metadataStorefront && !metadataLanguage) return;
+  const storefront = metadataStorefront ?? linkStorefront;
+  const ids = [
+    ...new Set(files.flatMap((file) => songIdOf(file.externalId) ?? [])),
+  ];
+  if (ids.length === 0) return;
+  const where = `the ${storefront} storefront${metadataLanguage ? ` in ${metadataLanguage}` : ""}`;
+  try {
+    const songs = await catalog.songs(
+      storefront,
+      ids,
+      metadataLanguage,
+      context.signal,
+    );
+    const byId = new Map(songs.map((song) => [song.id, songTags(song)]));
+    let tagged = 0;
+    for (const file of files) {
+      const tags = byId.get(songIdOf(file.externalId) ?? "");
+      if (!tags) continue;
+      file.metadata = { ...file.metadata, ...tags };
+      tagged++;
+    }
+    context.log(
+      "stdout",
+      `Tags from ${where}: ${tagged} of ${files.length} songs`,
+    );
+  } catch (error) {
+    if (context.signal.aborted) throw error;
+    context.log(
+      "stderr",
+      `Could not read tags from ${where}; keeping AMDL's: ${(error as Error).message}`,
+    );
   }
 }
 

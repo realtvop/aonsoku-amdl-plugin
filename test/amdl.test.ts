@@ -13,6 +13,7 @@ import {
 import {
   AmdlDownloader,
   describeItem,
+  parseCodecs,
   qualityOverrides,
   recordRoute,
 } from "../src/amdl/download";
@@ -101,22 +102,50 @@ describe("AMDL releases", () => {
 
 describe("download helpers", () => {
   test("quality choices become AMDL overrides", () => {
-    expect(qualityOverrides("alac", 96000)).toEqual({
-      quality_priority: ["alac", "aac", "aac-lc"],
-      codec_alternative: true,
-      alac_max_sample_rate: 96000,
-      alac_max_bit_depth: 24,
+    expect(qualityOverrides({ quality: "alac", maxSampleRate: 96000 })).toEqual(
+      {
+        quality_priority: ["alac", "aac", "aac-lc"],
+        codec_alternative: true,
+        alac_max_sample_rate: 96000,
+        alac_max_bit_depth: 24,
+      },
+    );
+    expect(
+      qualityOverrides({ quality: "atmos", maxSampleRate: 192000 })
+        .quality_priority,
+    ).toEqual(["ec3", "alac", "aac", "aac-lc"]);
+    expect(
+      qualityOverrides({ quality: "aac", maxSampleRate: 192000 })
+        .quality_priority,
+    ).toEqual(["aac", "aac-lc"]);
+    expect(
+      qualityOverrides({
+        quality: "custom",
+        codecs: ["aac-binaural", "aac"],
+        fallback: false,
+        maxSampleRate: 48000,
+        maxBitDepth: 16,
+      }),
+    ).toEqual({
+      quality_priority: ["aac-binaural", "aac"],
+      codec_alternative: false,
+      alac_max_sample_rate: 48000,
+      alac_max_bit_depth: 16,
     });
-    expect(qualityOverrides("atmos", 192000).quality_priority).toEqual([
-      "ec3",
+    // A custom order with nothing in it is Lossless's.
+    expect(
+      qualityOverrides({ quality: "custom", codecs: [], maxSampleRate: 1 })
+        .quality_priority,
+    ).toEqual(["alac", "aac", "aac-lc"]);
+  });
+
+  test("a codec order keeps AMDL's codecs once each", () => {
+    expect(parseCodecs(" ALAC, ec3 ec3,mp3 ; aac-lc")).toEqual([
       "alac",
-      "aac",
+      "ec3",
       "aac-lc",
     ]);
-    expect(qualityOverrides("aac", 192000).quality_priority).toEqual([
-      "aac",
-      "aac-lc",
-    ]);
+    expect(parseCodecs(undefined)).toEqual([]);
   });
 
   test("log lines and routes", () => {
@@ -169,6 +198,72 @@ describe("download helpers", () => {
     expect(config.download.lyrics_files).toEqual(["lrc"]);
     expect(config.download.lyrics_timing).toBe("word");
     expect(config.catalog.default_storefront).toBe("jp");
+  });
+
+  test("download settings reach the engine config", () => {
+    const text = renderConfig(
+      {
+        wrapperUrl: "http://wrapper:8080",
+        wrapperToken: null,
+        storefront: "us",
+        lyrics: "line",
+        catalogProxy: null,
+        download: {
+          artistSeparator: "; ",
+          coverSize: "1400x1400",
+          coverFormat: "png",
+          embedCover: false,
+          lyricsExtras: ["translation", "pronunciation"],
+          checkIntegrity: false,
+          alacRepair: "conceal",
+          parallelDownloads: 4,
+          runningJobs: 1,
+          maxAttempts: 5,
+          mediaCdnIp: "17.253.85.134",
+        },
+      },
+      { root: "/data/amdl", port: 4000 },
+    );
+    const config = Bun.YAML.parse(text) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(config.download).toMatchObject({
+      artist_separator: "; ",
+      cover_size: "1400x1400",
+      cover_format: "png",
+      embed_cover: false,
+      lyrics_extras: ["translation", "pronunciation"],
+      check_integrity: false,
+      alac_escape_repair: "conceal",
+      max_parallel_downloads: 4,
+      max_running_jobs: 1,
+      max_attempts: 5,
+      media_cdn_ip: "17.253.85.134",
+    });
+    // AMDL keeps its own catalog language; tags are localized by the plugin.
+    expect(config.catalog.language).toBeUndefined();
+  });
+
+  test("without lyrics, no lyrics extras go in", () => {
+    const text = renderConfig(
+      {
+        wrapperUrl: "http://wrapper:8080",
+        wrapperToken: null,
+        storefront: "us",
+        lyrics: "none",
+        catalogProxy: null,
+        download: { lyricsExtras: ["translation"] },
+      },
+      { root: "/data/amdl", port: 4000 },
+    );
+    const config = Bun.YAML.parse(text) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(config.download.embed_lyrics).toBe(false);
+    expect(config.download.lyrics_extras).toEqual([]);
+    expect(config.download.max_running_jobs).toBe(2);
   });
 
   test("with the local wrapper, no outside address or key goes in", () => {
@@ -237,7 +332,7 @@ describe("downloads through an engine", () => {
       {
         url: "https://music.apple.com/us/album/100",
         lockKey: "album:100",
-        overrides: qualityOverrides("alac", 192000),
+        overrides: qualityOverrides({ quality: "alac", maxSampleRate: 192000 }),
         workDir,
         sourceUrl: "https://music.apple.com/us/album/x/100",
         storefront: "us",
@@ -273,7 +368,7 @@ describe("downloads through an engine", () => {
       {
         url: "https://music.apple.com/us/album/100",
         lockKey: "album:100",
-        overrides: qualityOverrides("alac", 192000),
+        overrides: qualityOverrides({ quality: "alac", maxSampleRate: 192000 }),
         workDir,
         sourceUrl: "x",
         storefront: "us",
@@ -293,7 +388,10 @@ describe("downloads through an engine", () => {
         {
           url: "https://music.apple.com/us/album/200?i=666",
           lockKey: "album:200",
-          overrides: qualityOverrides("alac", 192000),
+          overrides: qualityOverrides({
+            quality: "alac",
+            maxSampleRate: 192000,
+          }),
           workDir,
           sourceUrl: "x",
           storefront: "us",

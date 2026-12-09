@@ -1,6 +1,7 @@
 # Paste this into the Companion's Workflows editor (Settings → Workflows →
-# New). AMDL already writes complete tags, artwork and lyrics, so the run
-# goes straight to review or import.
+# New). AMDL writes complete tags, artwork and lyrics; the tags step puts
+# the plugin's localized names in when they are set, then the run goes to
+# review or import.
 id: apple-music-lossless
 name: Download from Apple Music
 description: Download a song, album or playlist in lossless (or Dolby Atmos) with tags, artwork and synced lyrics.
@@ -15,13 +16,14 @@ inputs:
   quality:
     type: select
     label: Quality
-    options: ["alac", "atmos", "aac"]
-    default: "alac"
+    # default uses the plugin's Default quality (and Codec order).
+    options: ["default", "alac", "atmos", "aac"]
+    default: "default"
   max_sample_rate:
     type: select
     label: Highest ALAC sample rate
-    options: ["192000", "96000", "48000", "44100"]
-    default: "192000"
+    options: ["default", "192000", "96000", "48000", "44100"]
+    default: "default"
   auto_import:
     type: boolean
     label: Import to Navidrome immediately
@@ -39,6 +41,15 @@ steps:
       url: "${{ inputs.url }}"
       quality: "${{ inputs.quality }}"
       max_sample_rate: "${{ inputs.max_sample_rate }}"
+
+  # Writes the plugin's names (Metadata storefront and language) into the
+  # files; without those settings it rewrites AMDL's own tags unchanged.
+  - id: tags
+    name: Write tags
+    uses: builtin/metadata-normalize
+    with:
+      input: "${{ steps.fetch.outputs.audio_paths }}"
+      embed_artwork: false
 
   - id: import
     name: Import to Navidrome library
