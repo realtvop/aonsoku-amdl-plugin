@@ -54,6 +54,7 @@ import {
   type Resource,
   type SearchItem,
   toSearchItem,
+  USER_TOKEN_REFUSED,
 } from "./apple/catalog";
 import {
   albumSongUrl,
@@ -729,30 +730,25 @@ async function feed(params: Record<string, unknown>, context: CallContext) {
       );
     }
     case "for-you": {
-      // Recommendations need the listener's token; without one, or when
-      // Apple refuses it, For You is simply not there.
+      // Without a token For You is not there; a failure is an error, so the
+      // server shows it and keeps no empty For You.
       if (cursor) return { sections: [], nextCursor: null };
-      const userToken = await tokens.get(context.signal).catch(() => null);
-      if (!userToken) return { sections: [], nextCursor: null };
-      try {
-        const recommendations = await catalog.recommendations(
-          userToken,
-          10,
-          context.signal,
-        );
-        return {
-          sections: recommendationSections(
-            recommendations,
-            tokens.region ?? storefront,
-            limit,
-            seenItem,
-          ),
-          nextCursor: null,
-        };
-      } catch (error) {
-        console.error(`For You: ${(error as Error).message}`);
-        return { sections: [], nextCursor: null };
-      }
+      const recommendations = await withUserToken(
+        "For You",
+        context.signal,
+        (userToken) => catalog.recommendations(userToken, 10, context.signal),
+      );
+      return {
+        sections: recommendations
+          ? recommendationSections(
+              recommendations,
+              tokens.region ?? storefront,
+              limit,
+              seenItem,
+            )
+          : [],
+        nextCursor: null,
+      };
     }
     default:
       throw new PluginError("NOT_SUPPORTED", `No feed ${String(params.feed)}`);
@@ -784,34 +780,43 @@ async function lookup(params: Record<string, unknown>, context: CallContext) {
  */
 async function stations(params: Record<string, unknown>, context: CallContext) {
   noteServices(params.services);
-  const userToken = await tokens.get(context.signal).catch(() => null);
-  if (!userToken) return { stations: [] };
-  const storefront = tokens.region ?? settings.storefront;
-  const failed = (what: string) => (error: unknown) => {
-    console.error(`${what}: ${(error as Error).message}`);
-    return [];
-  };
-  const [personal, recommended] = await Promise.all([
-    catalog
-      .personalStations(userToken, context.signal)
-      .then((found) =>
-        found.flatMap((resource) => {
-          const item = toSearchItem(resource, storefront);
-          return item ? [item] : [];
-        }),
-      )
-      .catch(failed("Personal Station")),
-    catalog
-      .recommendations(userToken, 10, context.signal)
-      .then((found) => recommendedStations(found, storefront))
-      .catch(failed("Recommended stations")),
-  ]);
-  const ids = new Set(personal.map((item) => item.externalId));
+  const found = await withUserToken(
+    "Stations",
+    context.signal,
+    async (userToken) => {
+      const storefront = tokens.region ?? settings.storefront;
+      const [personal, recommended] = await Promise.allSettled([
+        catalog.personalStations(userToken, context.signal).then((resources) =>
+          resources.flatMap((resource) => {
+            const item = toSearchItem(resource, storefront);
+            return item ? [item] : [];
+          }),
+        ),
+        catalog
+          .recommendations(userToken, 10, context.signal)
+          .then((resources) => recommendedStations(resources, storefront)),
+      ]);
+      const failures = [personal, recommended].flatMap((result) =>
+        result.status === "rejected" ? [result.reason as Error] : [],
+      );
+      // A refused token is tried again with a fresh one; with both lists
+      // failing there is nothing to show; one alone still lists the other.
+      const refused = failures.find(
+        (error) => (error as PluginError).code === USER_TOKEN_REFUSED,
+      );
+      if (refused || failures.length === 2) throw refused ?? failures[0];
+      for (const error of failures) console.error(`Stations: ${error.message}`);
+      return [
+        ...(personal.status === "fulfilled" ? personal.value : []),
+        ...(recommended.status === "fulfilled" ? recommended.value : []),
+      ];
+    },
+  );
+  const ids = new Set<string>();
   return {
-    stations: [
-      ...personal,
-      ...recommended.filter((item) => !ids.has(item.externalId)),
-    ],
+    stations: (found ?? []).filter(
+      (item) => !ids.has(item.externalId) && ids.add(item.externalId),
+    ),
   };
 }
 
@@ -824,21 +829,46 @@ async function stationNext(
   if (id?.kind !== "station") {
     throw new PluginError("INVALID_INPUT", "Not an Apple Music station");
   }
-  const userToken = await tokens.get(context.signal).catch(() => null);
-  if (!userToken) {
+  const limit = Math.max(1, Math.min(25, Number(params.limit) || 8));
+  const songs = await withUserToken("Station", context.signal, (userToken) =>
+    catalog.stationTracks(userToken, id.id, limit, context.signal),
+  );
+  if (!songs) {
     throw new PluginError(
       "NOT_SIGNED_IN",
       "Apple Music stations need the account's media-user-token",
     );
   }
-  const limit = Math.max(1, Math.min(25, Number(params.limit) || 8));
-  const songs = await catalog.stationTracks(
-    userToken,
-    id.id,
-    limit,
-    context.signal,
-  );
   return { tracks: songItems(songs, id.storefront), session: null };
+}
+
+/**
+ * Runs an Apple call with the listener's media-user-token, once more with a
+ * fresh one when Apple refuses it. Null when no token is configured. Not
+ * getting one, or any other failure, is logged and thrown, so the server
+ * reports it instead of keeping an empty answer.
+ */
+async function withUserToken<T>(
+  what: string,
+  signal: AbortSignal,
+  call: (userToken: string) => Promise<T>,
+): Promise<T | null> {
+  try {
+    if (!tokens.source) return null;
+    const userToken = await tokens.get(signal);
+    if (!userToken) return null;
+    try {
+      return await call(userToken);
+    } catch (error) {
+      if ((error as PluginError).code !== USER_TOKEN_REFUSED) throw error;
+      const fresh = await tokens.refused(userToken, signal);
+      if (!fresh || fresh === userToken) throw error;
+      return await call(fresh);
+    }
+  } catch (error) {
+    if (!signal.aborted) console.error(`${what}: ${(error as Error).message}`);
+    throw error;
+  }
 }
 
 /** Songs as items, kept for their previews and artwork. */

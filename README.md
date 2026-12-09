@@ -161,7 +161,9 @@ landing page and its pages:
 - **For You**: your Apple Music recommendations. They need the account's
   `media-user-token` (the setting, or a wrapper-manager v2 or local wrapper
   that hands it out, as for whole-song previews); without one the section
-  is not shown.
+  is not shown. When Apple refuses the token the plugin asks the wrapper
+  for a fresh one and tries again; when it still fails, Discovery shows
+  the error and loads For You again next time instead of hiding it.
 - **Album, playlist and artist pages**: an album's or playlist's tracks to
   preview and download, and an artist's top songs, albums, singles and
   similar artists.

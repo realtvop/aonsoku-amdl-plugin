@@ -8,6 +8,9 @@ import { PluginError } from "../protocol";
 import { type CatalogKind, type ExternalId, formatExternalId } from "./links";
 import { USER_AGENT, WEB_PLAYER, type WebToken } from "./token";
 
+/** Apple refused the media-user-token: a fresh one may work. */
+export const USER_TOKEN_REFUSED = "USER_TOKEN_REFUSED";
+
 const API = "https://amp-api.music.apple.com";
 const TIMEOUT_MS = 15_000;
 const ARTWORK_SIZE = 1200;
@@ -251,10 +254,19 @@ export class Catalog {
           ? AbortSignal.any([signal, AbortSignal.timeout(TIMEOUT_MS)])
           : AbortSignal.timeout(TIMEOUT_MS),
       });
-      if (response.status === 401 && attempt === 0 && !userToken) {
+      // An expired web token first; with it renewed, a refusal is the
+      // listener's media-user-token.
+      if (response.status === 401 && attempt === 0) {
         await response.body?.cancel();
         token = await this.options.token.renew(token);
         continue;
+      }
+      if (userToken && (response.status === 401 || response.status === 403)) {
+        await response.body?.cancel();
+        throw new PluginError(
+          USER_TOKEN_REFUSED,
+          "Apple Music refused the account's media-user-token",
+        );
       }
       if (response.status === 404) {
         await response.body?.cancel();
