@@ -7,12 +7,16 @@
  * amhelper for each platform from a pinned amcore-go tag and attaches it to
  * the release. The plugin downloads the build of its own version, checked
  * against that release's `SHA256SUMS`: amhelper changes only when the plugin
- * does. `AMHELPER_BIN` (set by the operator) runs another build instead.
+ * does. A package can also carry the builds in its own `amhelper/` folder
+ * with a `SHA256SUMS`, for installs without the release (a hand-made
+ * package, or a server that cannot reach GitHub); those are used first.
+ * `AMHELPER_BIN` (set by the operator) runs another build instead.
  */
 import {
   chmod,
   mkdir,
   readdir,
+  readFile,
   rename,
   rm,
   stat,
@@ -28,6 +32,8 @@ const MAX_BINARY_BYTES = 128 * 1024 * 1024;
 const RETRY_MS = 10 * 60_000;
 const START_TIMEOUT_MS = 20_000;
 const REQUEST_TIMEOUT_MS = 20_000;
+/** Builds a package carries, beside `plugin.json`. */
+const BUNDLED_DIR = path.resolve(import.meta.dir, "../../amhelper");
 
 /** The release asset of amhelper for a platform, or null if none is built. */
 export function helperAsset(platform: string, arch: string): string | null {
@@ -135,12 +141,22 @@ export class HelperBinary {
     const base = `https://github.com/${this.#repository}/releases/download/${tag}`;
     const staging = path.join(root, `.staging-${Date.now().toString(36)}`);
     try {
-      const sums = await (await this.#get(`${base}/SHA256SUMS`)).text();
+      const bundled = await this.#bundled(asset);
+      const sums =
+        bundled?.sums ?? (await (await this.#get(`${base}/SHA256SUMS`)).text());
       const expected = checksumFor(sums, asset);
-      if (!expected) throw new Error(`release ${tag} has no ${asset}`);
-      const bytes = new Uint8Array(
-        await (await this.#get(`${base}/${asset}`)).arrayBuffer(),
-      );
+      if (!expected) {
+        throw new Error(
+          bundled
+            ? `the package's SHA256SUMS has no ${asset}`
+            : `release ${tag} has no ${asset}`,
+        );
+      }
+      const bytes =
+        bundled?.bytes ??
+        new Uint8Array(
+          await (await this.#get(`${base}/${asset}`)).arrayBuffer(),
+        );
       if (bytes.length > MAX_BINARY_BYTES)
         throw new Error(`${asset} is too large`);
       const sha256 = new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
@@ -167,6 +183,19 @@ export class HelperBinary {
     } finally {
       await rm(staging, { recursive: true, force: true }).catch(() => {});
     }
+  }
+
+  /** The package's own build of `asset` and its checksums, if it has one. */
+  async #bundled(asset: string) {
+    const sums = await readFile(
+      path.join(BUNDLED_DIR, "SHA256SUMS"),
+      "utf8",
+    ).catch(() => null);
+    if (sums === null) return null;
+    const bytes = await readFile(path.join(BUNDLED_DIR, asset)).catch(
+      () => null,
+    );
+    return bytes ? { sums, bytes: new Uint8Array(bytes) } : null;
   }
 
   async #get(url: string): Promise<Response> {
