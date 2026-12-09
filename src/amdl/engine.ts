@@ -1,0 +1,320 @@
+/**
+ * A private AMDL backend (`amdl serve`) the plugin starts on a loopback port
+ * with its own config, database and download folder under the plugin's
+ * data folder, and drives through AMDL's `/api/v1`. It runs as a child of
+ * the plugin and stops with it. Its API has no authentication, so it only
+ * ever listens on 127.0.0.1.
+ */
+import { mkdir, rename, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { PluginError } from "../protocol";
+
+const START_TIMEOUT_MS = 60_000;
+const REQUEST_TIMEOUT_MS = 30_000;
+const STOP_GRACE_MS = 10_000;
+
+export interface EngineConfig {
+  wrapperUrl: string;
+  wrapperToken: string | null;
+  storefront: string;
+  lyrics: "line" | "word" | "none";
+  catalogProxy: string | null;
+}
+
+/** AMDL's error object, `{ error: { code, message, details?, hint? } }`. */
+export class AmdlError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly details?: unknown,
+  ) {
+    super(message);
+  }
+}
+
+/** YAML scalars as JSON strings, which YAML reads as they are. */
+const q = (value: string) => JSON.stringify(value);
+
+/** The config.yaml the engine starts with; every other key keeps its default. */
+export function renderConfig(
+  config: EngineConfig,
+  dirs: { root: string; port: number },
+): string {
+  const lyricsOn = config.lyrics !== "none";
+  return [
+    "server:",
+    `  listen: ${q(`127.0.0.1:${dirs.port}`)}`,
+    "database:",
+    `  path: ${q(path.join(dirs.root, "amdl.db"))}`,
+    "logging:",
+    '  level: "warn"',
+    "wrapper:",
+    `  address: ${q(config.wrapperUrl)}`,
+    `  token: ${q(config.wrapperToken ?? "")}`,
+    "catalog:",
+    `  default_storefront: ${q(config.storefront)}`,
+    '  album_track_url_mode: "song"',
+    "  motion_artwork_enabled: false",
+    `  proxy: ${q(config.catalogProxy ?? "")}`,
+    "download:",
+    '  quality_priority: ["alac", "aac", "aac-lc"]',
+    "  codec_alternative: true",
+    "  max_running_jobs: 2",
+    `  downloads_dir: ${q(path.join(dirs.root, "downloads"))}`,
+    `  temp_dir: ${q(path.join(dirs.root, "tmp"))}`,
+    "  overwrite_existing: true",
+    // Folders by id, so names never collide; the server renames on import.
+    '  library_path_format: "library/{AlbumId}/{SongNumber:02d}. {SongName}"',
+    '  playlist_path_format: "playlists/{PlaylistId}/{SongNumber:02d}. {SongName}"',
+    '  station_path_format: "stations/{StationId}/{SongNumber:02d}. {SongName}"',
+    "  embed_cover: true",
+    "  save_album_cover: false",
+    "  save_artist_cover: false",
+    "  save_playlist_cover: false",
+    `  embed_lyrics: ${lyricsOn}`,
+    `  lyrics_files: ${lyricsOn ? '["lrc"]' : "[]"}`,
+    `  lyrics_timing: ${q(config.lyrics === "word" ? "word" : "line")}`,
+    "library_sync:",
+    "  enabled: false",
+    "",
+  ].join("\n");
+}
+
+async function freePort(): Promise<number> {
+  const server = Bun.listen({
+    hostname: "127.0.0.1",
+    port: 0,
+    socket: { data() {} },
+  });
+  const port = server.port;
+  server.stop(true);
+  return port;
+}
+
+async function writeAtomic(file: string, text: string) {
+  const temporary = `${file}.${process.pid}.tmp`;
+  await writeFile(temporary, text, { mode: 0o600 });
+  await rename(temporary, file);
+}
+
+/** Forwards a child's output to stderr, the server's log, line by line. */
+async function forward(stream: ReadableStream<Uint8Array>, prefix: string) {
+  const decoder = new TextDecoder();
+  let pending = "";
+  for await (const chunk of stream) {
+    pending += decoder.decode(chunk, { stream: true });
+    const lines = pending.split("\n");
+    pending = lines.pop() ?? "";
+    for (const line of lines)
+      if (line.trim()) console.error(`${prefix} ${line}`);
+  }
+  if (pending.trim()) console.error(`${prefix} ${pending}`);
+}
+
+interface Running {
+  child: ReturnType<typeof Bun.spawn>;
+  base: string;
+  key: string;
+  ready: Promise<void>;
+  exited: boolean;
+}
+
+export class Engine {
+  #root: string | null = null;
+  #running: Running | null = null;
+  #starting: Promise<Running> | null = null;
+  /** Downloads in progress, so an update does not pull the engine away. */
+  active = 0;
+
+  configure(dataDir: string) {
+    this.#root = path.join(dataDir, "amdl");
+  }
+
+  get root(): string {
+    if (!this.#root) throw new Error("The engine has no data folder yet");
+    return this.#root;
+  }
+
+  get downloadsDir() {
+    return path.join(this.root, "downloads");
+  }
+
+  get running() {
+    return this.#running !== null && !this.#running.exited;
+  }
+
+  /** The engine for `config`, started (or restarted with it) if needed. */
+  async ensure(binary: string, config: EngineConfig): Promise<string> {
+    const key = JSON.stringify([binary, config]);
+    if (this.#starting) await this.#starting.catch(() => {});
+    const current = this.#running;
+    if (current && !current.exited && current.key === key) {
+      await current.ready;
+      return current.base;
+    }
+    if (current && !current.exited) await this.stop();
+    const starting = this.#start(binary, config, key);
+    this.#starting = starting;
+    try {
+      const running = await starting;
+      return running.base;
+    } finally {
+      if (this.#starting === starting) this.#starting = null;
+    }
+  }
+
+  async #start(
+    binary: string,
+    config: EngineConfig,
+    key: string,
+  ): Promise<Running> {
+    const root = this.root;
+    await mkdir(path.join(root, "downloads"), { recursive: true });
+    await mkdir(path.join(root, "tmp"), { recursive: true });
+    const port = await freePort();
+    const configFile = path.join(root, "config.yaml");
+    const hooksFile = path.join(root, "hooks.yaml");
+    await writeAtomic(configFile, renderConfig(config, { root, port }));
+    await writeAtomic(hooksFile, "enabled: false\nentries: []\n");
+    // Runtime file for the operator's `bin/amdl-cli`: where the engine listens.
+    await writeAtomic(
+      path.join(root, "runtime.json"),
+      `${JSON.stringify({ url: `http://127.0.0.1:${port}`, binary })}\n`,
+    );
+    const child = Bun.spawn(
+      [
+        binary,
+        "serve",
+        "--config",
+        configFile,
+        "--hooks",
+        hooksFile,
+        "--no-console",
+      ],
+      {
+        cwd: root,
+        stdin: "ignore",
+        stdout: "pipe",
+        stderr: "pipe",
+        env: {
+          PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+          HOME: root,
+          TZ: process.env.TZ ?? "UTC",
+          NO_COLOR: "1",
+        },
+      },
+    );
+    forward(child.stdout, "[amdl]").catch(() => {});
+    forward(child.stderr, "[amdl]").catch(() => {});
+    const base = `http://127.0.0.1:${port}`;
+    const running: Running = {
+      child,
+      base,
+      key,
+      exited: false,
+      ready: Promise.resolve(),
+    };
+    child.exited.then((code) => {
+      running.exited = true;
+      if (this.#running === running) {
+        this.#running = null;
+        console.error(`AMDL engine exited (${code})`);
+      }
+    });
+    running.ready = this.#waitHealthy(running);
+    this.#running = running;
+    try {
+      await running.ready;
+    } catch (error) {
+      await this.stop();
+      throw error;
+    }
+    return running;
+  }
+
+  async #waitHealthy(running: Running) {
+    const deadline = Date.now() + START_TIMEOUT_MS;
+    while (Date.now() < deadline) {
+      if (running.exited) {
+        throw new PluginError(
+          "ENGINE_FAILED",
+          "The AMDL engine stopped while starting; the server log has its output",
+        );
+      }
+      try {
+        const response = await fetch(`${running.base}/api/v1/health`, {
+          signal: AbortSignal.timeout(2_000),
+        });
+        await response.body?.cancel();
+        if (response.ok) return;
+      } catch {}
+      await Bun.sleep(250);
+    }
+    throw new PluginError(
+      "ENGINE_FAILED",
+      "The AMDL engine did not start within a minute",
+    );
+  }
+
+  async stop() {
+    const running = this.#running;
+    this.#running = null;
+    if (!running || running.exited) return;
+    running.child.kill("SIGTERM");
+    const timer = setTimeout(
+      () => running.child.kill("SIGKILL"),
+      STOP_GRACE_MS,
+    );
+    await running.child.exited.catch(() => {});
+    clearTimeout(timer);
+  }
+
+  /** Kills the engine at once, for when the plugin itself is exiting. */
+  killNow() {
+    const running = this.#running;
+    if (running && !running.exited) running.child.kill("SIGKILL");
+  }
+
+  /** One call to the running engine's API; errors become `AmdlError`s. */
+  async api<T>(
+    method: "GET" | "POST" | "DELETE",
+    route: string,
+    body?: unknown,
+    signal?: AbortSignal,
+  ): Promise<T> {
+    const running = this.#running;
+    if (!running || running.exited) {
+      throw new PluginError("ENGINE_STOPPED", "The AMDL engine is not running");
+    }
+    const response = await fetch(`${running.base}/api/v1${route}`, {
+      method,
+      headers:
+        body === undefined ? undefined : { "Content-Type": "application/json" },
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: signal
+        ? AbortSignal.any([signal, AbortSignal.timeout(REQUEST_TIMEOUT_MS)])
+        : AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+    });
+    if (response.status === 204) return undefined as T;
+    const text = await response.text();
+    let parsed: unknown = null;
+    try {
+      parsed = text ? JSON.parse(text) : null;
+    } catch {}
+    if (!response.ok) {
+      const error = (
+        parsed as {
+          error?: { code?: string; message?: string; details?: unknown };
+        }
+      )?.error;
+      throw new AmdlError(
+        response.status,
+        error?.code ?? "upstream_error",
+        error?.message ?? `AMDL answered ${response.status}`,
+        error?.details,
+      );
+    }
+    return parsed as T;
+  }
+}
