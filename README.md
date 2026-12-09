@@ -171,11 +171,14 @@ section to other plugins.
 
 With a Companion that has stations (P2):
 
-- **Discovery Station**: the app sends artists and songs from your library,
-  and the plugin answers with their top songs and those of similar
-  artists. It needs no media-user-token.
-- **Personal Station**: your own Apple Music station, played a few songs at
-  a time. It needs the media-user-token; without one it is not listed.
+- **Stations**: your Personal Station, then the stations Apple recommends
+  to you (such as Apple's Discovery Station), played a few songs at a time.
+  They need the media-user-token; without one none is listed. For You
+  leaves them out, so each shows once.
+- **Recommendations**: for a mix from your library (the app's own
+  Discovery Station, offered when no plugin lists stations), the plugin
+  answers with the top songs of the artists sent and of similar artists.
+  It needs no media-user-token.
 
 ## Whole-song previews
 

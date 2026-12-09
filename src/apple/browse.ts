@@ -131,7 +131,10 @@ export function chartPage(
   };
 }
 
-/** For You: one shelf per recommendation, stations left out. */
+/**
+ * For You: one shelf per recommendation, stations left out: they play from
+ * the Stations shelf (`recommendedStations`).
+ */
 export function recommendationSections(
   recommendations: readonly Resource[],
   storefront: string,
@@ -144,7 +147,9 @@ export function recommendationSections(
       recommendation.relationships?.contents?.data,
       storefront,
       seen,
-    ).slice(0, limit);
+    )
+      .filter((item) => item.type !== "station")
+      .slice(0, limit);
     if (!title || items.length === 0) return [];
     return [
       {
@@ -157,6 +162,23 @@ export function recommendationSections(
       },
     ];
   });
+}
+
+/** The stations Apple recommends, such as Discovery Station, once each. */
+export function recommendedStations(
+  recommendations: readonly Resource[],
+  storefront: string,
+): SearchItem[] {
+  const stations = recommendations.flatMap((recommendation) =>
+    itemsOf(recommendation.relationships?.contents?.data, storefront).filter(
+      (item) => item.type === "station",
+    ),
+  );
+  return stations.filter(
+    (item, index) =>
+      stations.findIndex((other) => other.externalId === item.externalId) ===
+      index,
+  );
 }
 
 /** An album's or playlist's page: the item, then its tracks. */

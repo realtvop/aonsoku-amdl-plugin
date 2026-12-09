@@ -46,6 +46,7 @@ import {
   listPage,
   parseChartCursor,
   recommendationSections,
+  recommendedStations,
   type Seen,
 } from "./apple/browse";
 import {
@@ -779,24 +780,41 @@ async function lookup(params: Record<string, unknown>, context: CallContext) {
   return page;
 }
 
-/** The listener's Personal Station, which needs their media-user-token. */
+/**
+ * The listener's Personal Station, then the stations Apple recommends to
+ * them (Discovery Station and the like); both need their media-user-token.
+ */
 async function stations(params: Record<string, unknown>, context: CallContext) {
   noteServices(params.services);
   const userToken = await tokens.get(context.signal).catch(() => null);
   if (!userToken) return { stations: [] };
-  try {
-    const found = await catalog.personalStations(userToken, context.signal);
-    const storefront = tokens.region ?? settings.storefront;
-    return {
-      stations: found.flatMap((resource) => {
-        const item = toSearchItem(resource, storefront);
-        return item ? [item] : [];
-      }),
-    };
-  } catch (error) {
-    console.error(`Stations: ${(error as Error).message}`);
-    return { stations: [] };
-  }
+  const storefront = tokens.region ?? settings.storefront;
+  const failed = (what: string) => (error: unknown) => {
+    console.error(`${what}: ${(error as Error).message}`);
+    return [];
+  };
+  const [personal, recommended] = await Promise.all([
+    catalog
+      .personalStations(userToken, context.signal)
+      .then((found) =>
+        found.flatMap((resource) => {
+          const item = toSearchItem(resource, storefront);
+          return item ? [item] : [];
+        }),
+      )
+      .catch(failed("Personal Station")),
+    catalog
+      .recommendations(userToken, 10, context.signal)
+      .then((found) => recommendedStations(found, storefront))
+      .catch(failed("Recommended stations")),
+  ]);
+  const ids = new Set(personal.map((item) => item.externalId));
+  return {
+    stations: [
+      ...personal,
+      ...recommended.filter((item) => !ids.has(item.externalId)),
+    ],
+  };
 }
 
 async function stationNext(

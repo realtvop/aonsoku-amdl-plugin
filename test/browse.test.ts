@@ -6,6 +6,7 @@ import {
   listPage,
   parseChartCursor,
   recommendationSections,
+  recommendedStations,
 } from "../src/apple/browse";
 import type { Resource } from "../src/apple/catalog";
 
@@ -67,26 +68,41 @@ describe("charts", () => {
   });
 });
 
+const station = (id: string): Resource => ({
+  id,
+  type: "stations",
+  attributes: { name: `Station ${id}` },
+});
+const recommendations: Resource[] = [
+  {
+    id: "r1",
+    type: "personal-recommendation",
+    attributes: { title: { stringForDisplay: "Made for You" } },
+    relationships: {
+      contents: { data: [album("10"), station("ra.1")] },
+    },
+  },
+  {
+    id: "r2",
+    type: "personal-recommendation",
+    attributes: { title: { stringForDisplay: "Stations for You" } },
+    relationships: {
+      contents: { data: [station("ra.1"), station("ra.2")] },
+    },
+  },
+  { id: "r3", type: "personal-recommendation", attributes: {} },
+];
+
 test("For You keeps titled recommendations, without stations", () => {
-  const sections = recommendationSections(
-    [
-      {
-        id: "r1",
-        type: "personal-recommendation",
-        attributes: { title: { stringForDisplay: "Made for You" } },
-        relationships: {
-          contents: {
-            data: [album("10"), { id: "ra.1", type: "stations" }],
-          },
-        },
-      },
-      { id: "r2", type: "personal-recommendation", attributes: {} },
-    ],
-    "jp",
-    12,
-  );
+  const sections = recommendationSections(recommendations, "jp", 12);
   expect(sections).toHaveLength(1);
   expect(sections[0]?.items.map((i) => i.externalId)).toEqual(["jp:album:10"]);
+});
+
+test("recommended stations are listed once each", () => {
+  expect(
+    recommendedStations(recommendations, "jp").map((i) => i.externalId),
+  ).toEqual(["jp:station:ra.1", "jp:station:ra.2"]);
 });
 
 test("an album page lists its tracks, linked to the album's artist", () => {
