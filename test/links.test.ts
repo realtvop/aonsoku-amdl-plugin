@@ -112,11 +112,20 @@ describe("external ids", () => {
     });
   });
 
+  test("stations keep their ra. ids", () => {
+    expect(parseExternalId("us:station:ra.u-abc")).toEqual({
+      storefront: "us",
+      kind: "station",
+      id: "ra.u-abc",
+    });
+  });
+
   test("anything else is refused", () => {
     for (const bad of [
       "",
       "us:song",
-      "us:station:ra.1",
+      "us:station:123",
+      "us:video:1",
       "us:artist:pl.x",
       "usa:song:1",
       "us:song:x",

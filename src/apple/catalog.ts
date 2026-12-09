@@ -72,7 +72,7 @@ export interface Body {
 /** The search item the server lists, as in its `providers/types.ts`. */
 export interface SearchItem {
   externalId: string;
-  type: "track" | "album" | "playlist" | "artist";
+  type: "track" | "album" | "playlist" | "artist" | "station";
   title: string;
   artist: string | null;
   album: string | null;
@@ -93,6 +93,7 @@ const RESOURCE_TYPES: Record<CatalogKind, string> = {
   album: "albums",
   playlist: "playlists",
   artist: "artists",
+  station: "stations",
 };
 
 const SEARCH_GROUPS: Record<"track" | "album" | "playlist", string> = {
@@ -106,6 +107,7 @@ const ITEM_TYPES: Record<CatalogKind, SearchItem["type"]> = {
   album: "album",
   playlist: "playlist",
   artist: "artist",
+  station: "station",
 };
 
 /** The artists an artist view lists, and the ones it holds. */
@@ -154,6 +156,7 @@ function kindOf(resource: Resource): CatalogKind | null {
   if (resource.type === "albums") return "album";
   if (resource.type === "playlists") return "playlist";
   if (resource.type === "artists") return "artist";
+  if (resource.type === "stations") return "station";
   return null;
 }
 
@@ -186,7 +189,7 @@ export function toSearchItem(
     type: ITEM_TYPES[kind],
     title: attributes.name,
     artist:
-      kind === "artist"
+      kind === "artist" || kind === "station"
         ? null
         : ((kind === "playlist"
             ? attributes.curatorName
@@ -200,7 +203,7 @@ export function toSearchItem(
     qualityHint: qualityLabel(attributes.audioTraits),
     supportsInstantPreview: kind === "song" && Boolean(preview),
     artistId:
-      artist && kind !== "artist"
+      artist && kind !== "artist" && kind !== "station"
         ? formatExternalId({ storefront, kind: "artist", id: artist.id })
         : null,
     releaseDate: attributes.releaseDate ?? null,
@@ -225,6 +228,7 @@ export class Catalog {
     query: Record<string, string>,
     signal?: AbortSignal,
     userToken?: string,
+    method: "GET" | "POST" = "GET",
   ) {
     const url = new URL(path, API);
     for (const [key, value] of Object.entries(query)) {
@@ -233,6 +237,7 @@ export class Catalog {
     let token = await this.options.token.get();
     for (let attempt = 0; ; attempt++) {
       const response = await this.options.fetcher(url, {
+        method,
         headers: {
           Authorization: `Bearer ${token}`,
           Origin: WEB_PLAYER,
@@ -360,6 +365,91 @@ export class Catalog {
       charts[type] = Array.isArray(found) ? found[0] : undefined;
     }
     return charts;
+  }
+
+  /** The listener's own station ("Personal Station"), when they have one. */
+  async personalStations(
+    userToken: string,
+    signal?: AbortSignal,
+  ): Promise<Resource[]> {
+    const body = await this.#get(
+      "/v1/me/stations",
+      { "filter[identity]": "personal" },
+      signal,
+      userToken,
+    );
+    return body.data ?? [];
+  }
+
+  /** The next songs of a station, as the web player asks for them. */
+  async stationTracks(
+    userToken: string,
+    stationId: string,
+    limit: number,
+    signal?: AbortSignal,
+  ): Promise<Resource[]> {
+    const body = await this.#get(
+      `/v1/me/stations/next-tracks/${encodeURIComponent(stationId)}`,
+      { limit: String(Math.max(1, Math.min(25, limit))) },
+      signal,
+      userToken,
+      "POST",
+    );
+    return (body.data ?? []).filter((resource) => resource.type === "songs");
+  }
+
+  /** The first artist a name finds, or null. */
+  async findArtist(
+    storefront: string,
+    name: string,
+    signal?: AbortSignal,
+  ): Promise<Resource | null> {
+    const body = await this.#get(
+      `/v1/catalog/${storefront}/search`,
+      { term: name, types: "artists", limit: "1" },
+      signal,
+    );
+    return (
+      (body.results?.artists as ResourceList | undefined)?.data?.[0] ?? null
+    );
+  }
+
+  /** The first song a title and artist find, with its artist. */
+  async findSong(
+    storefront: string,
+    title: string,
+    artist: string | null,
+    signal?: AbortSignal,
+  ): Promise<Resource | null> {
+    const body = await this.#get(
+      `/v1/catalog/${storefront}/search`,
+      {
+        term: artist ? `${title} ${artist}` : title,
+        types: "songs",
+        limit: "1",
+        include: "artists",
+      },
+      signal,
+    );
+    return (body.results?.songs as ResourceList | undefined)?.data?.[0] ?? null;
+  }
+
+  /** An artist's top songs and similar artists. */
+  async artistRadio(
+    storefront: string,
+    artistId: string,
+    signal?: AbortSignal,
+  ): Promise<{ topSongs: Resource[]; similar: Resource[] }> {
+    const body = await this.#get(
+      `/v1/catalog/${storefront}/artists/${encodeURIComponent(artistId)}`,
+      { views: "top-songs,similar-artists" },
+      signal,
+    );
+    const views = body.data?.[0]?.views;
+    return {
+      topSongs: views?.["top-songs"]?.data ?? [],
+      similar: views?.["similar-artists"]?.data ?? [],
+    };
   }
 
   /** The listener's recommendations, with their contents. */

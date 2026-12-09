@@ -29,6 +29,7 @@ aonsoku-amdl-plugin/
     token.ts                  developer token scraped from music.apple.com bundle, cached in dataDir
     catalog.ts                search, resources, pages, charts, recommendations → items
     browse.ts                 feed sections and provider pages from catalog answers (P1)
+    radio.ts                  Discovery Station's tracks from seeds, with cached artist radio (P2)
   src/amdl/                   the download engine
     binary.ts                 AMDL release manager (download, SHA256SUMS, unpack, update within 2.x)
     engine.ts                 private `amdl serve` on 127.0.0.1, its config, its /api/v1 client
@@ -222,7 +223,7 @@ only its commit memory.
 |---|---|---|
 | **P0** | Plugin: search, preview, artwork, download through the AMDL engine; workflow in README | plugin repo only |
 | **P1** | `lookup` + `feeds` + plugin workflows + `recommendedWorkflows`; Search → Explore with its landing page, See all and provider pages (web, Apple). Built as `GET /v1/discovery/explore`, `/feeds/:provider/:feed` and `/items/:provider/:kind/:id`; Apple serves `charts` (`/charts`, cursor `<type>:<offset>`) and `for-you` (`/me/recommendations`, needs the media-user-token), and album, playlist and artist pages; Apple has no public new-releases list | companion-server, core companion schemas, `src/`, `ios/` |
-| **P2** | `stations` + `recommend` + Discovery Station mixer; queue continuation on every playback stack | + core Queue, Android, iOS |
+| **P2** | `stations` + `recommend` + Discovery Station mixer; queue continuation on every playback stack. Built as `GET /v1/discovery/stations` and `POST /v1/discovery/stations/next` (sessions and the mixer in the server's memory); Apple lists the Personal Station (`/me/stations`, media-user-token) and plays it through `POST /me/stations/next-tracks/{id}`, and recommends from seeds with `top-songs` and `similar-artists` (no user token). Clients keep a station playing by appending previews to the queue when three or fewer remain (web and Electron in the renderer, Apple in `PlayerStore`); Android has no Companion screens yet, so nothing starts a station there | + core Queue, Android, iOS |
 | **P3** | `releases` + `match`: New from your artists, Not in your library, lossless upgrade, watched artists with a 6-hourly check and run notifications | + Home, artist pages |
 
 ## 6. Risks and open questions

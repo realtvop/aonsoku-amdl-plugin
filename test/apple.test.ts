@@ -141,9 +141,21 @@ describe("catalog mapping", () => {
       type: "artist",
       artist: null,
     });
+    // Stations are items that neither preview nor name an artist.
     expect(
       toSearchItem(
         { id: "ra.1", type: "stations", attributes: { name: "X" } },
+        "us",
+      ),
+    ).toMatchObject({
+      externalId: "us:station:ra.1",
+      type: "station",
+      artist: null,
+      supportsInstantPreview: false,
+    });
+    expect(
+      toSearchItem(
+        { id: "1", type: "music-videos", attributes: { name: "X" } },
         "us",
       ),
     ).toBeNull();

@@ -62,6 +62,15 @@ export interface PluginHandlers {
   feed?: Handler;
   /** `{ kind, externalId }` → `{ item, sections }` */
   lookup?: Handler;
+  /** `{}` → `{ stations: [item] }` */
+  stations?: Handler;
+  /**
+   * `{ stationId, session, history, feedback, limit }` → `{ tracks, session }`;
+   * `session` is the plugin's own state, null on the first call.
+   */
+  stationNext?: Handler;
+  /** `{ seeds: { artists, tracks }, exclude, limit }` → `{ tracks }` */
+  recommend?: Handler;
   /**
    * `{ action, inputs, context }` → `{ ok, message, next? }`, for the
    * manifest's `actions`. `inputs` holds the action's fields; `next:

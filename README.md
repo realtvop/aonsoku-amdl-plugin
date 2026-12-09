@@ -169,6 +169,14 @@ landing page and its pages:
 Apple's public API has no New Releases list, so the plugin leaves that
 section to other plugins.
 
+With a Companion that has stations (P2):
+
+- **Discovery Station**: the app sends artists and songs from your library,
+  and the plugin answers with their top songs and those of similar
+  artists. It needs no media-user-token.
+- **Personal Station**: your own Apple Music station, played a few songs at
+  a time. It needs the media-user-token; without one it is not listed.
+
 ## Whole-song previews
 
 Whole songs need a `media-user-token`, the token music.apple.com keeps for

@@ -102,7 +102,7 @@ export function parseAppleMusicUrl(input: string): AppleMusicLink | null {
   }
 }
 
-export type CatalogKind = "song" | "album" | "playlist" | "artist";
+export type CatalogKind = "song" | "album" | "playlist" | "artist" | "station";
 
 export interface ExternalId {
   storefront: string;
@@ -110,7 +110,13 @@ export interface ExternalId {
   id: string;
 }
 
-const KINDS = new Set<CatalogKind>(["song", "album", "playlist", "artist"]);
+const KINDS = new Set<CatalogKind>([
+  "song",
+  "album",
+  "playlist",
+  "artist",
+  "station",
+]);
 
 export function formatExternalId(value: ExternalId): string {
   return `${value.storefront}:${value.kind}:${value.id}`;
@@ -123,7 +129,12 @@ export function parseExternalId(value: unknown): ExternalId | null {
   if (!STOREFRONT.test(storefront) || !KINDS.has(kind as CatalogKind)) {
     return null;
   }
-  const pattern = kind === "playlist" ? PLAYLIST_ID : NUMERIC;
+  const pattern =
+    kind === "playlist"
+      ? PLAYLIST_ID
+      : kind === "station"
+        ? STATION_ID
+        : NUMERIC;
   if (!pattern.test(id)) return null;
   return { storefront, kind: kind as CatalogKind, id };
 }
