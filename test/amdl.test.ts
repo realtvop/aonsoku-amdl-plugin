@@ -170,6 +170,27 @@ describe("download helpers", () => {
     expect(config.download.lyrics_timing).toBe("word");
     expect(config.catalog.default_storefront).toBe("jp");
   });
+
+  test("with the local wrapper, no outside address or key goes in", () => {
+    const text = renderConfig(
+      {
+        wrapperUrl: "http://wrapper:8080",
+        wrapperToken: "secret-key",
+        storefront: "us",
+        lyrics: "line",
+        catalogProxy: null,
+        local: { dir: "/data/amdl/wrapper", bundle: "/data/runtime.zip" },
+      },
+      { root: "/data/amdl", port: 4000 },
+    );
+    const config = Bun.YAML.parse(text) as Record<
+      string,
+      Record<string, unknown>
+    >;
+    expect(config.wrapper.address).toBe("http://127.0.0.1:12340");
+    expect(config.wrapper.token).toBe("");
+    expect(text).not.toContain("secret-key");
+  });
 });
 
 describe("downloads through an engine", () => {

@@ -14,12 +14,21 @@ const REQUEST_TIMEOUT_MS = 30_000;
 const STOP_GRACE_MS = 10_000;
 
 export interface EngineConfig {
+  /** The wrapper to use; ignored when `local` is set. */
   wrapperUrl: string;
   wrapperToken: string | null;
   storefront: string;
   lyrics: "line" | "word" | "none";
   catalogProxy: string | null;
+  /**
+   * AMDL's own wrapper on this machine: the folder its runtime and accounts
+   * live in, and the runtime archive to import when it changes.
+   */
+  local?: { dir: string; bundle: string } | null;
 }
+
+/** Where `config.yaml` points while AMDL pins the address to its own wrapper. */
+const LOCAL_PLACEHOLDER = "http://127.0.0.1:12340";
 
 /** AMDL's error object, `{ error: { code, message, details?, hint? } }`. */
 export class AmdlError extends Error {
@@ -50,8 +59,8 @@ export function renderConfig(
     "logging:",
     '  level: "warn"',
     "wrapper:",
-    `  address: ${q(config.wrapperUrl)}`,
-    `  token: ${q(config.wrapperToken ?? "")}`,
+    `  address: ${q(config.local ? LOCAL_PLACEHOLDER : config.wrapperUrl)}`,
+    `  token: ${q(config.local ? "" : (config.wrapperToken ?? ""))}`,
     "catalog:",
     `  default_storefront: ${q(config.storefront)}`,
     '  album_track_url_mode: "song"',
@@ -194,6 +203,14 @@ export class Engine {
         "--hooks",
         hooksFile,
         "--no-console",
+        ...(config.local
+          ? [
+              "--wrapper-dir",
+              config.local.dir,
+              "--wrapper-bundle",
+              config.local.bundle,
+            ]
+          : []),
       ],
       {
         cwd: root,
