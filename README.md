@@ -175,10 +175,6 @@ With a Companion that has stations (P2):
   to you (such as Apple's Discovery Station), played a few songs at a time.
   They need the media-user-token; without one none is listed. For You
   leaves them out, so each shows once.
-- **Recommendations**: for a mix from your library (the app's own
-  Discovery Station, offered when no plugin lists stations), the plugin
-  answers with the top songs of the artists sent and of similar artists.
-  It needs no media-user-token.
 
 ## Whole-song previews
 

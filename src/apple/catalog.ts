@@ -426,60 +426,6 @@ export class Catalog {
     return (body.data ?? []).filter((resource) => resource.type === "songs");
   }
 
-  /** The first artist a name finds, or null. */
-  async findArtist(
-    storefront: string,
-    name: string,
-    signal?: AbortSignal,
-  ): Promise<Resource | null> {
-    const body = await this.#get(
-      `/v1/catalog/${storefront}/search`,
-      { term: name, types: "artists", limit: "1" },
-      signal,
-    );
-    return (
-      (body.results?.artists as ResourceList | undefined)?.data?.[0] ?? null
-    );
-  }
-
-  /** The first song a title and artist find, with its artist. */
-  async findSong(
-    storefront: string,
-    title: string,
-    artist: string | null,
-    signal?: AbortSignal,
-  ): Promise<Resource | null> {
-    const body = await this.#get(
-      `/v1/catalog/${storefront}/search`,
-      {
-        term: artist ? `${title} ${artist}` : title,
-        types: "songs",
-        limit: "1",
-        include: "artists",
-      },
-      signal,
-    );
-    return (body.results?.songs as ResourceList | undefined)?.data?.[0] ?? null;
-  }
-
-  /** An artist's top songs and similar artists. */
-  async artistRadio(
-    storefront: string,
-    artistId: string,
-    signal?: AbortSignal,
-  ): Promise<{ topSongs: Resource[]; similar: Resource[] }> {
-    const body = await this.#get(
-      `/v1/catalog/${storefront}/artists/${encodeURIComponent(artistId)}`,
-      { views: "top-songs,similar-artists" },
-      signal,
-    );
-    const views = body.data?.[0]?.views;
-    return {
-      topSongs: views?.["top-songs"]?.data ?? [],
-      similar: views?.["similar-artists"]?.data ?? [],
-    };
-  }
-
   /** The listener's recommendations, with their contents. */
   async recommendations(
     userToken: string,

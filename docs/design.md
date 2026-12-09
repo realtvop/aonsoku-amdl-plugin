@@ -29,7 +29,6 @@ aonsoku-amdl-plugin/
     token.ts                  developer token scraped from music.apple.com bundle, cached in dataDir
     catalog.ts                search, resources, pages, charts, recommendations → items
     browse.ts                 feed sections and provider pages from catalog answers (P1)
-    radio.ts                  Discovery Station's tracks from seeds, with cached artist radio (P2)
   src/amdl/                   the download engine
     binary.ts                 AMDL release manager (download, SHA256SUMS, unpack, update within 2.x)
     engine.ts                 private `amdl serve` on 127.0.0.1, its config, its /api/v1 client
@@ -170,6 +169,9 @@ extra sections on Explore, after the standard ones, titled with the plugin's nam
   `recommendedWorkflows` maps item kind → workflow, so "Download album" needs no per-plugin client code.
 
 ### 4.4 Discovery Station (Aonsoku's own)
+
+> Removed after P2: providers' own stations (Apple's Discovery Station among them) cover it, so
+> `recommend`, the seeds and the mixer are gone. Kept below as the original plan.
 
 Seeds come **from the client**: favourites, frequent artists, the current song. The client already owns the
 account-scoped library, so the Companion needs no Subsonic credentials and stores no per-account taste.

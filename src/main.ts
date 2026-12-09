@@ -62,7 +62,6 @@ import {
   parseAppleMusicUrl,
   parseExternalId,
 } from "./apple/links";
-import { cachedRadioSource, recommendSongs } from "./apple/radio";
 import { songIdOf, songTags } from "./apple/tags";
 import { WebToken } from "./apple/token";
 import {
@@ -406,7 +405,6 @@ async function initialize(params: InitializeParams) {
   const fetcher = catalogFetch();
   token = new WebToken(fetcher);
   catalog = new Catalog({ token, fetcher });
-  radioSource = cachedRadioSource(radioCalls());
   await token.load(dataDir).catch(() => {});
   engine.configure(dataDir);
   await nativeWrapper
@@ -843,58 +841,6 @@ async function stationNext(
   return { tracks: songItems(songs, id.storefront), session: null };
 }
 
-/** Artist lookups and artist radio for Discovery Station, cached. */
-let radioSource = cachedRadioSource(radioCalls());
-function radioCalls() {
-  return {
-    findArtist: (name: string, signal?: AbortSignal) =>
-      catalog.findArtist(settings.storefront, name, signal),
-    findSong: (title: string, artist: string | null, signal?: AbortSignal) =>
-      catalog.findSong(settings.storefront, title, artist, signal),
-    artistRadio: (artistId: string, signal?: AbortSignal) =>
-      catalog.artistRadio(settings.storefront, artistId, signal),
-  };
-}
-
-async function recommend(
-  params: Record<string, unknown>,
-  context: CallContext,
-) {
-  noteServices(params.services);
-  const raw = (params.seeds ?? {}) as Record<string, unknown>;
-  const text = (value: unknown) =>
-    typeof value === "string" && value.trim() ? value.trim() : null;
-  const entries = (value: unknown) =>
-    Array.isArray(value)
-      ? value.filter(
-          (entry): entry is Record<string, unknown> =>
-            Boolean(entry) && typeof entry === "object",
-        )
-      : [];
-  const seeds = {
-    artists: entries(raw.artists).flatMap((entry) => {
-      const name = text(entry.name);
-      return name ? [{ name }] : [];
-    }),
-    tracks: entries(raw.tracks).flatMap((entry) => {
-      const title = text(entry.title);
-      return title ? [{ title, artist: text(entry.artist) }] : [];
-    }),
-  };
-  const exclude = new Set(
-    (Array.isArray(params.exclude) ? params.exclude : []).flatMap((value) => {
-      const id = parseExternalId(value);
-      return id ? [id.id] : [];
-    }),
-  );
-  const songs = await recommendSongs(radioSource, seeds, {
-    exclude,
-    limit: Math.max(1, Math.min(50, Number(params.limit) || 16)),
-    signal: context.signal,
-  });
-  return { tracks: songItems(songs, settings.storefront) };
-}
-
 /** Songs as items, kept for their previews and artwork. */
 function songItems(songs: Resource[], storefront: string): SearchItem[] {
   return songs.flatMap((resource) => {
@@ -1236,7 +1182,6 @@ await runPlugin({
   lookup,
   stations,
   stationNext,
-  recommend,
   action,
 });
 helper.stop();

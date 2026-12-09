@@ -69,8 +69,6 @@ export interface PluginHandlers {
    * `session` is the plugin's own state, null on the first call.
    */
   stationNext?: Handler;
-  /** `{ seeds: { artists, tracks }, exclude, limit }` → `{ tracks }` */
-  recommend?: Handler;
   /**
    * `{ action, inputs, context }` → `{ ok, message, next? }`, for the
    * manifest's `actions`. `inputs` holds the action's fields; `next:

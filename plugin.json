@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/realtvop/aonsoku-reborn/main/companion-server/plugin.schema.json",
   "id": "apple-music",
   "name": "Apple Music",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "description": "Search, preview and download Apple Music in Lossless, Dolby Atmos or AAC. Downloads need an Apple Music subscription.",
   "homepage": "https://github.com/realtvop/aonsoku-amdl-plugin",
   "repository": "realtvop/aonsoku-amdl-plugin",
@@ -17,8 +17,7 @@
     "download": true,
     "lookup": ["album", "artist", "playlist"],
     "feeds": ["for-you", "charts"],
-    "stations": true,
-    "recommend": true
+    "stations": true
   },
   "requiresServices": [],
   "recommendedWorkflowId": "apple-music-lossless",
