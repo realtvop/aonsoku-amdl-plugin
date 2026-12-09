@@ -10,6 +10,17 @@
  */
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import {
+  accountError,
+  askForCode,
+  describeAccounts,
+  loginContext,
+  logoutBody,
+  twoStepCode,
+  type WrapperAccount,
+  type WrapperSource,
+  wrapperSource,
+} from "./amdl/accounts";
 import { ManagedAmdl, versionOf } from "./amdl/binary";
 import {
   AmdlDownloader,
@@ -55,10 +66,16 @@ const manifest = (await Bun.file(
   new URL("../plugin.json", import.meta.url),
 ).json()) as { version: string; repository: string };
 
+/**
+ * A login answers within two minutes when the wrapper runs here (its
+ * manager's own wait ends at 90 seconds); the server allows an action two.
+ */
+const LOGIN_TIMEOUT_MS = 115_000;
+
 interface Settings {
   storefront: string;
-  /** A wrapper elsewhere, or AMDL's own on this machine. */
-  wrapper: "external" | "local";
+  /** A wrapper-manager elsewhere, or AMDL's own on this machine. */
+  wrapper: WrapperSource;
   wrapperUrl: string | null;
   wrapperToken: string | null;
   quality: Quality;
@@ -71,7 +88,7 @@ interface Settings {
 
 let settings: Settings = {
   storefront: "us",
-  wrapper: "external",
+  wrapper: "remote",
   wrapperUrl: null,
   wrapperToken: null,
   quality: "alac",
@@ -172,7 +189,7 @@ function parseSettings(values: Record<string, unknown>): Settings {
   const lyrics = String(values.lyrics ?? "");
   return {
     storefront: normalizeStorefront(values.storefront),
-    wrapper: values.wrapper === "local" ? "local" : "external",
+    wrapper: wrapperSource(values.wrapper),
     wrapperUrl: httpUrl(values.wrapper_url),
     wrapperToken:
       typeof values.wrapper_token === "string" && values.wrapper_token.trim()
@@ -387,7 +404,7 @@ async function wrapperState(): Promise<Health> {
     return {
       status: "degraded",
       message: status.login_supported
-        ? `No Apple Music account is signed in to ${name.toLowerCase()}; sign in with bin/amdl-cli wrapper login (see the README)`
+        ? `No Apple Music account is signed in to ${name.toLowerCase()}; use Sign in on this page`
         : `${name} has no Apple Music account signed in`,
     };
   }
@@ -683,23 +700,132 @@ async function download(params: Record<string, unknown>, context: CallContext) {
   }
 }
 
-async function action(params: Record<string, unknown>) {
+/**
+ * Starts the engine for an account action, or says why it cannot yet: no
+ * wrapper is set, or the local one is still downloading.
+ */
+async function readyWrapper(
+  signal: AbortSignal,
+): Promise<{ ok: false; message: string } | null> {
+  if (!hasWrapper()) {
+    return {
+      ok: false,
+      message: "Set the wrapper address, or set Wrapper source to local",
+    };
+  }
+  if (settings.wrapper === "local" && !nativeWrapper.tag) {
+    const problem = nativeWrapper.unavailable();
+    if (problem) return { ok: false, message: problem };
+    startInBackground();
+    return {
+      ok: false,
+      message:
+        "Downloading AMDL's local wrapper (about 30 MB); try again in a minute",
+    };
+  }
+  await startEngine(signal);
+  return null;
+}
+
+async function listAccounts(signal: AbortSignal) {
+  const list = await engine.api<{ accounts: WrapperAccount[] }>(
+    "GET",
+    "/accounts",
+    undefined,
+    signal,
+  );
+  return list.accounts;
+}
+
+/**
+ * `sign_in`: the Apple ID and password, then, when Apple asks for one, the
+ * two-step code in a follow-up. The password goes to the wrapper once and
+ * is never kept: the follow-up's context holds only the login's id.
+ */
+async function signIn(params: Record<string, unknown>, signal: AbortSignal) {
+  const inputs = (params.inputs ?? {}) as Record<string, unknown>;
+  const pending = loginContext(params.context);
+  const waiting = await readyWrapper(signal);
+  if (waiting) return waiting;
+  try {
+    if (pending) {
+      const code = twoStepCode(inputs.code);
+      if (!code) return askForCode(pending, "The code is six digits");
+      await engine.api(
+        "POST",
+        `/wrapper/login/${encodeURIComponent(pending.loginId)}/2fa`,
+        { two_step_code: code },
+        signal,
+        LOGIN_TIMEOUT_MS,
+      );
+      return { ok: true, message: `Signed in as ${pending.username}` };
+    }
+    const username = String(inputs.apple_id ?? "").trim();
+    const password = String(inputs.password ?? "");
+    if (!username || !password.trim()) {
+      return { ok: false, message: "Enter the Apple ID and password" };
+    }
+    const answer = await engine.api<{ status: string; login_id?: string }>(
+      "POST",
+      "/wrapper/login",
+      { username, password },
+      signal,
+      LOGIN_TIMEOUT_MS,
+    );
+    if (answer?.status === "needs_2fa" && answer.login_id) {
+      return askForCode(
+        { loginId: answer.login_id, username },
+        "Apple sent a verification code to your other devices. Enter it within a minute.",
+      );
+    }
+    return { ok: true, message: `Signed in as ${username}` };
+  } catch (error) {
+    if (!(error instanceof AmdlError)) throw error;
+    // A managed wrapper keeps the login waiting after a malformed code.
+    if (pending && error.code === "invalid_request") {
+      return askForCode(pending, accountError(error));
+    }
+    return { ok: false, message: accountError(error) };
+  }
+}
+
+async function action(params: Record<string, unknown>, context: CallContext) {
   noteServices(params.services);
   switch (params.action) {
     case "check_wrapper": {
-      if (settings.wrapper === "local" && !nativeWrapper.tag) {
-        const problem = nativeWrapper.unavailable();
-        if (problem) return { ok: false, message: problem };
-        startInBackground();
-        return {
-          ok: false,
-          message:
-            "Downloading AMDL's local wrapper (about 30 MB); check again in a minute",
-        };
-      }
-      await startEngine();
+      const waiting = await readyWrapper(context.signal);
+      if (waiting) return waiting;
       const state = await wrapperState();
-      return { ok: state.status === "healthy", message: state.message };
+      const accounts = await listAccounts(context.signal).catch(() => null);
+      return {
+        ok: state.status === "healthy",
+        message: [state.message, accounts && describeAccounts(accounts)]
+          .filter(Boolean)
+          .join(" · "),
+      };
+    }
+    case "sign_in":
+      return signIn(params, context.signal);
+    case "sign_out": {
+      const waiting = await readyWrapper(context.signal);
+      if (waiting) return waiting;
+      const inputs = (params.inputs ?? {}) as Record<string, unknown>;
+      const typed = String(inputs.account ?? "").trim();
+      if (!typed) return { ok: false, message: "Name the account" };
+      const accounts = await listAccounts(context.signal).catch(() => []);
+      try {
+        await engine.api(
+          "POST",
+          "/wrapper/logout",
+          logoutBody(accounts, typed),
+          context.signal,
+        );
+      } catch (error) {
+        if (error instanceof AmdlError)
+          return { ok: false, message: accountError(error) };
+        throw error;
+      }
+      return { ok: true, message: `Signed out ${typed}` };
     }
     case "update_amdl": {
       if (pinnedBinary) {

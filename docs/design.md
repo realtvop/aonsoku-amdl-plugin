@@ -49,8 +49,12 @@ aonsoku-amdl-plugin/
   AMDL already ships that pipeline with a documented API, so the plugin reuses it.
 - **Wrapper**: AMDL `wrapper-manager` as a Companion **external managed service** `apple-music-wrapper`
   (sibling container, health + semaphore + single-flight warm-up already exist). The plugin takes
-  `wrapper_url` setting first, else `services["apple-music-wrapper"].url`. Sign-in (P0): AMDL's
-  `wrapper login`, through the `bin/amdl-cli` helper the plugin writes (actions take no input yet; P1 adds action inputs). Search, preview and feeds never need it.
+  `wrapper_url` setting first, else `services["apple-music-wrapper"].url`. Sign-in: the
+  `sign_in` action takes the Apple ID and password as action inputs and calls AMDL's `POST /wrapper/login`; a
+  `needs_2fa` answer becomes the action's `next`, asking for the code with only `{loginId, username}` as context, which
+  goes to `/wrapper/login/{id}/2fa`. The password is never kept by the plugin or the Companion. `sign_out` calls
+  `/wrapper/logout`, `check_wrapper` lists `/accounts`. `bin/amdl-cli` stays for older apps. Search, preview and feeds
+  never need it.
 - License: **AGPL-3.0**. AMDL is a separate program fetched at run time.
 
 ### Manifest (P0 subset is valid today)
@@ -209,7 +213,7 @@ only its commit memory.
 | No library state for a song | `inLibrary` (server commit memory, refined by the client) |
 | No quality display | `DiscoveryItem.quality` badges and sample rate/bit depth |
 | No autoplay | Stations + `recommend` + queue continuation source |
-| Settings can't list accounts | Out of scope (wrapper-manager); `check_wrapper` action reports them |
+| Settings can't list accounts | `check_wrapper` reports them; `sign_in` / `sign_out` change them |
 
 ## 5. Phases
 
@@ -230,11 +234,10 @@ only its commit memory.
 - Account-scoped taste: seeds per request keep the Companion device-level. Do we also want server-side watched
   artists (P3)? If so they must be keyed by the client's account scope hash, not stored globally.
 - Contract fixtures: every new route needs fixtures in `packages/core/src/companion/fixtures/` and core schemas.
-- The local wrapper (`wrapper = local`) is AMDL's `native-lite`, run by the engine with `amdl serve --wrapper-dir
+- The local wrapper (Wrapper source `local`) is AMDL's `native-lite`, run by the engine with `amdl serve --wrapper-dir
   --wrapper-bundle`. The plugin downloads the runtime from AMDL's pin (`wrapper-pins/native-lite-runtime-v2.json`),
   accepting only protocol 2 archives from native-lite's GitHub releases with a matching size and sha256. It runs only on
-  macOS arm64 and Linux x86_64 (glibc 2.38+); elsewhere a wrapper-manager is still needed. Sign-in still goes through
-  `bin/amdl-cli` until plugin actions take input.
+  macOS arm64 and Linux x86_64 (glibc 2.38+); elsewhere a wrapper-manager is still needed. Sign-in uses the same `sign_in` action as a remote wrapper.
 - Whole-song previews rely on amcore-go's embedded Widevine L3 device and Apple's web playback endpoints, either of
   which Apple can revoke or change. They degrade to the 30-second clip, and health names the reason. amhelper is built
   by this plugin's release CI from a pinned amcore-go tag and commit, since amcore-go publishes no binaries.

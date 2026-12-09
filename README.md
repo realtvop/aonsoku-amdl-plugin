@@ -75,7 +75,7 @@ Companion's machine, or run a wrapper-manager yourself.
 
 ### A wrapper on this server (simplest)
 
-Set **Wrapper** to `local`. The plugin then downloads AMDL's `native-lite`
+Set **Wrapper source** to `local`. The plugin then downloads AMDL's `native-lite`
 wrapper for this machine (about 30 MB), the same build `amdl wrapper
 install` would pick: it reads AMDL's pin file and checks the download
 against its sha256. The download engine runs it on a loopback port, starts
@@ -93,7 +93,7 @@ accounts, which live in the plugin's data folder under `amdl/wrapper`.
   log has its output under `[amdl]`.
 
 Nothing of Apple's ships with this plugin: the runtime comes from AMDL's
-releases only when you set **Wrapper** to `local`.
+releases only when you set **Wrapper source** to `local`.
 
 ### A wrapper-manager
 
@@ -105,7 +105,7 @@ next to the Companion. With Docker Compose, copy the commented
 into the Companion's compose file. It listens on
 `http://wrapper-manager:8080` and keeps its accounts in that volume.
 
-Leave **Wrapper** at `external` and point the plugin at it in either of
+Leave **Wrapper source** at `remote` and point the plugin at it in either of
 these ways:
 
 - **Plugin setting:** set **Wrapper address** to
@@ -131,19 +131,22 @@ for that and for NAS setups.
 
 ### Sign in to Apple Music
 
-Either wrapper has to be signed in to an Apple Music account. Aonsoku cannot
-take a password from a plugin yet, so sign in from a terminal with the
-helper the plugin writes into its data folder. First run the plugin's
-**Check wrapper** action once, which starts the engine. Then run:
+Either wrapper has to be signed in to an Apple Music account. On the
+plugin's page in Aonsoku (Settings → Companion → Plugins → Apple Music),
+run **Sign in**: it asks for the Apple ID and password, then for the
+six-digit code Apple shows on your other devices. Enter the code within a
+minute. AMDL passes them to the wrapper, and neither the plugin nor the
+Companion stores them. **Check wrapper** lists who is signed in, and
+**Sign out** signs an account out. Signing in needs an Aonsoku app recent
+enough to show action fields; with an older one, sign in from a terminal
+with the helper the plugin writes into its data folder:
 
 ```bash
 docker exec -it companion /data/plugin-data/apple-music/bin/amdl-cli wrapper login
 ```
 
 Change `companion` and `/data` to your container's name and data folder.
-`amdl-cli` asks for the Apple ID, the password and the two-step code. AMDL
-passes them to the wrapper and never stores them. `amdl-cli wrapper status`
-shows who is signed in.
+A bare wrapper-lite cannot sign in either way; sign in where it runs.
 
 Both kinds of wrapper can hold several accounts, one per storefront. Each
 account downloads from its own storefront.
@@ -172,8 +175,8 @@ Set **Previews** to `clip` to never fetch whole songs.
 | Setting | What it does |
 |---|---|
 | Storefront | The country whose catalog search and links use, such as `us`, `jp` or `gb`. |
-| Wrapper | `external` (a wrapper-manager you run) or `local` (AMDL's own wrapper, downloaded for this server). |
-| Wrapper address | With an external wrapper: the wrapper the downloads use. When empty, the `apple-music-wrapper` service is used. |
+| Wrapper source | `remote` (a wrapper-manager you run) or `local` (AMDL's own wrapper, downloaded for this server). 0.2.0's `external` reads as `remote`. |
+| Wrapper address | With a remote wrapper: the wrapper the downloads use. When empty, the `apple-music-wrapper` service is used. |
 | Wrapper key | The key a gateway in front of the wrapper checks, if any. |
 | Quality | `alac` (lossless, falling back to AAC), `atmos` (Dolby Atmos, falling back to ALAC then AAC) or `aac`. A workflow input can override it per run. |
 | Highest ALAC sample rate | Caps hi-res downloads, such as 48 kHz for players that cannot play 192 kHz. |
@@ -188,7 +191,10 @@ progress is lost, so wait for it to end first.
 ### Actions
 
 - **Check wrapper**: starts the engine and reports whether the wrapper is
-  reachable and signed in.
+  reachable, and which accounts are signed in with their storefronts.
+- **Sign in**: signs an Apple Music account in, with its two-step code.
+- **Sign out**: signs an account out of the wrapper (by its Apple ID, as
+  Check wrapper lists it) and deletes its data there.
 - **Update AMDL**: installs the newest AMDL 2.x release now, instead of
   waiting for the plugin's own check every six hours. It waits for running
   downloads to end.

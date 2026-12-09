@@ -2,11 +2,13 @@
   "$schema": "https://raw.githubusercontent.com/realtvop/aonsoku-reborn/main/companion-server/plugin.schema.json",
   "id": "apple-music",
   "name": "Apple Music",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Search Apple Music, preview whole songs in the web player's AAC, and download them in Lossless ALAC (up to 24-bit/192 kHz), Dolby Atmos or AAC with AMDL. Needs an Apple Music subscription and a wrapper signed in to it.",
   "homepage": "https://github.com/realtvop/aonsoku-amdl-plugin",
   "repository": "realtvop/aonsoku-amdl-plugin",
-  "engines": { "companion": ">=0.2.0" },
+  "engines": {
+    "companion": ">=0.2.0"
+  },
   "protocolVersion": 1,
   "command": ["bun", "src/main.ts"],
   "capabilities": {
@@ -30,23 +32,23 @@
     {
       "key": "wrapper",
       "type": "select",
-      "label": "Wrapper",
-      "description": "external uses a wrapper-manager you run (the address below, or the server's apple-music-wrapper service). local downloads AMDL's own wrapper for this server (about 30 MB, macOS on Apple silicon or Linux x86_64 only) and runs it with the download engine; sign in once with bin/amdl-cli wrapper login.",
-      "options": ["external", "local"],
-      "default": "external"
+      "label": "Wrapper source",
+      "description": "remote uses a wrapper-manager you run elsewhere (the address below, or the server's apple-music-wrapper service). local downloads AMDL's own wrapper for this server (about 30 MB, macOS on Apple silicon or Linux x86_64 only) and runs it with the download engine. Either way, sign in with Sign in below.",
+      "options": ["remote", "local"],
+      "default": "remote"
     },
     {
       "key": "wrapper_url",
       "type": "string",
       "label": "Wrapper address",
-      "description": "With an external wrapper: the wrapper-manager (or wrapper-lite) that holds your Apple Music account, such as http://wrapper-manager:8080. Empty uses the server's apple-music-wrapper service when one is configured. Search and previews work without one.",
+      "description": "With a remote wrapper: the wrapper-manager (or wrapper-lite) that holds your Apple Music account, such as http://wrapper-manager:8080. Empty uses the server's apple-music-wrapper service when one is configured. Search and previews work without one.",
       "placeholder": "http://wrapper-manager:8080"
     },
     {
       "key": "wrapper_token",
       "type": "secret",
       "label": "Wrapper key",
-      "description": "Only for a wrapper behind a gateway that checks a bearer key."
+      "description": "With a remote wrapper: only for one behind a gateway that checks a bearer key."
     },
     {
       "key": "preview",
@@ -98,7 +100,41 @@
     {
       "id": "check_wrapper",
       "label": "Check wrapper",
-      "description": "Starts the download engine and asks the wrapper whether an account is signed in and which storefronts it serves."
+      "description": "Starts the download engine and asks the wrapper which accounts are signed in and which storefronts it serves."
+    },
+    {
+      "id": "sign_in",
+      "label": "Sign in",
+      "description": "Signs an Apple Music account in to the wrapper. The password goes to the wrapper once and is not stored here; Apple may then ask for a six-digit code.",
+      "inputs": [
+        {
+          "key": "apple_id",
+          "type": "string",
+          "label": "Apple ID",
+          "placeholder": "name@example.com",
+          "required": true
+        },
+        {
+          "key": "password",
+          "type": "secret",
+          "label": "Password",
+          "required": true
+        }
+      ]
+    },
+    {
+      "id": "sign_out",
+      "label": "Sign out",
+      "description": "Signs an account out of the wrapper and deletes its data there.",
+      "inputs": [
+        {
+          "key": "account",
+          "type": "string",
+          "label": "Apple ID",
+          "description": "As Check wrapper lists it.",
+          "required": true
+        }
+      ]
     },
     {
       "id": "update_amdl",

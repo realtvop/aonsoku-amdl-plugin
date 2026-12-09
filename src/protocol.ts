@@ -58,7 +58,12 @@ export interface PluginHandlers {
   artwork?: Handler;
   /** `{ params, workDir }` → `{ files: [{ path, metadata?, ... }] }` */
   download?: Handler;
-  /** `{ action }` → `{ ok, message }`, for the manifest's `actions` */
+  /**
+   * `{ action, inputs, context }` → `{ ok, message, next? }`, for the
+   * manifest's `actions`. `inputs` holds the action's fields; `next:
+   * { message, inputs, context }` asks for more (a two-step code), and the
+   * follow-up call brings those fields with that `context`.
+   */
   action?: Handler;
 }
 
