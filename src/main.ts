@@ -21,7 +21,7 @@ import {
   type WrapperSource,
   wrapperSource,
 } from "./amdl/accounts";
-import { ManagedAmdl, versionOf } from "./amdl/binary";
+import { ManagedAmdl, NEXT_TAG, TESTED_TAG, versionOf } from "./amdl/binary";
 import {
   AmdlDownloader,
   type DownloadedFile,
@@ -87,7 +87,7 @@ import { PreviewCache, PreviewServer } from "./web/cache";
 import { Helper, HelperBinary, type HelperConfig } from "./web/helper";
 import { type HelperClient, WebPlayback } from "./web/playback";
 import { FullPreviews } from "./web/preview";
-import { AccountTokens } from "./web/tokens";
+import { AccountTokens, engineTokens, wrapperTokens } from "./web/tokens";
 
 /** The managed service the README's config.toml example declares. */
 const WRAPPER_SERVICE = "apple-music-wrapper";
@@ -121,6 +121,8 @@ interface Settings {
   catalogProxy: string | null;
   preview: "full" | "clip";
   mediaUserToken: string | null;
+  /** Runs AMDL 2.4, whose own engine replaces the local wrapper. */
+  amdlNext: boolean;
 }
 
 let settings: Settings = {
@@ -139,6 +141,7 @@ let settings: Settings = {
   catalogProxy: null,
   preview: "full",
   mediaUserToken: null,
+  amdlNext: false,
 };
 let dataDir = "";
 /** The loopback address of AMDL's own wrapper, once the engine runs it. */
@@ -185,10 +188,25 @@ const helperClient: HelperClient = {
 
 /** Points the token source at the current setting and wrapper. */
 function syncTokens() {
-  const key = JSON.stringify([settings.mediaUserToken, wrapperUrl()]);
+  const builtIn = builtInEngine() && dataDir !== "";
+  const key = JSON.stringify([settings.mediaUserToken, wrapperUrl(), builtIn]);
   if (key === tokensKey) return;
   tokensKey = key;
-  tokens.configure(settings.mediaUserToken, wrapperUrl() ? helperClient : null);
+  if (builtIn) {
+    // AMDL 2.4 keeps its accounts' tokens next to its database.
+    const accounts = (signal?: AbortSignal) =>
+      engine.running ? listAccounts(signal) : Promise.resolve([]);
+    tokens.configure(
+      settings.mediaUserToken,
+      engineTokens(engine.root, accounts),
+      "engine",
+    );
+    return;
+  }
+  tokens.configure(
+    settings.mediaUserToken,
+    wrapperUrl() ? wrapperTokens(helperClient) : null,
+  );
 }
 
 function catalogFetch(): typeof fetch {
@@ -297,6 +315,7 @@ function parseSettings(values: Record<string, unknown>): Settings {
       "socks5h:",
     ]),
     preview: previewChoice(values.preview),
+    amdlNext: flag(values.amdl_next, false),
     mediaUserToken:
       typeof values.media_user_token === "string" &&
       values.media_user_token.trim()
@@ -313,11 +332,21 @@ function noteServices(services: unknown) {
   syncTokens();
 }
 
+/** The AMDL line the plugin runs, and its data folder. */
+const amdlLine = () =>
+  settings.amdlNext
+    ? { tag: NEXT_TAG, folder: "amdl-next" }
+    : { tag: TESTED_TAG, folder: "amdl" };
+
+/** AMDL 2.4's own engine signs in and decrypts on this server. */
+const builtInEngine = () => settings.wrapper === "local" && settings.amdlNext;
+
 /**
- * The wrapper in use: AMDL's own once the engine runs it, else the
- * setting, else the server's service.
+ * The wrapper in use: AMDL's own once the engine runs it (none with 2.4's
+ * own engine), else the setting, else the server's service.
  */
 function wrapperUrl(): string | null {
+  if (builtInEngine()) return null;
   if (settings.wrapper === "local") return localWrapperUrl;
   return settings.wrapperUrl ?? serviceWrapperUrl;
 }
@@ -349,6 +378,10 @@ async function binary(signal?: AbortSignal): Promise<string> {
 
 /** Starts (or reuses) the engine for the wrapper the downloads should use. */
 async function startEngine(signal?: AbortSignal): Promise<void> {
+  if (builtInEngine()) {
+    await engine.ensure(await binary(signal), engineConfig(""));
+    return;
+  }
   if (settings.wrapper === "local") {
     const bundle = await nativeWrapper.bundle();
     await engine.ensure(await binary(signal), {
@@ -390,7 +423,7 @@ async function writeCliHelper() {
       "#   amdl-cli wrapper login --username you@example.com",
       "# The engine must be running: run the plugin's Check wrapper action first.",
       'root="$(cd "$(dirname "$0")/.." && pwd)"',
-      'runtime="$root/amdl/runtime.json"',
+      `runtime="$root/${amdlLine().folder}/runtime.json"`,
       'url=$(sed -n \'s/.*"url":"\\([^"]*\\)".*/\\1/p\' "$runtime")',
       'bin=$(sed -n \'s/.*"binary":"\\([^"]*\\)".*/\\1/p\' "$runtime")',
       'AMDL_URL="$url" exec "$bin" "$@"',
@@ -407,7 +440,7 @@ async function initialize(params: InitializeParams) {
   token = new WebToken(fetcher);
   catalog = new Catalog({ token, fetcher });
   await token.load(dataDir).catch(() => {});
-  engine.configure(dataDir);
+  engine.configure(dataDir, amdlLine().folder);
   await nativeWrapper
     .configure(dataDir, settings.catalogProxy)
     .catch((error) => console.error(`Local wrapper folder: ${error}`));
@@ -446,7 +479,7 @@ async function initialize(params: InitializeParams) {
       await engine.stop();
     };
     await managed
-      .configure(dataDir, settings.catalogProxy)
+      .configure(dataDir, settings.catalogProxy, amdlLine().tag)
       .catch((error) => console.error(`AMDL folder: ${error}`));
     managed.maintain();
   }
@@ -484,7 +517,12 @@ async function wrapperState(): Promise<Health> {
     login_supported: boolean;
     managed?: { mode?: string; last_error?: string; guest?: string };
   }>("GET", "/wrapper/status");
-  const name = status.managed ? "The local wrapper" : "The wrapper";
+  const name = builtInEngine()
+    ? "AMDL"
+    : status.managed
+      ? "The local wrapper"
+      : "The wrapper";
+  const lower = name === "AMDL" ? name : name.toLowerCase();
   if (status.managed?.mode === "failed") {
     return {
       status: "degraded",
@@ -497,7 +535,7 @@ async function wrapperState(): Promise<Health> {
     return {
       status: "degraded",
       message: status.login_supported
-        ? `No Apple Music account is signed in to ${name.toLowerCase()}; use Sign in on this page`
+        ? `No Apple Music account is signed in to ${lower}; use Sign in on this page`
         : `${name} has no Apple Music account signed in`,
     };
   }
@@ -570,7 +608,7 @@ async function baseHealth(): Promise<Health> {
       message: `Search and previews only: set the remote wrapper address, or set Wrapper to On this server, to download${suffix}`,
     };
   }
-  if (settings.wrapper === "local") {
+  if (settings.wrapper === "local" && !settings.amdlNext) {
     const problem = nativeWrapper.unavailable();
     if (problem) return { status: "degraded", message: problem + suffix };
     if (!nativeWrapper.tag) {
@@ -972,6 +1010,7 @@ async function download(params: Record<string, unknown>, context: CallContext) {
           fallback: settings.codecFallback,
           maxSampleRate,
           maxBitDepth: settings.maxBitDepth,
+          amdl: settings.amdlNext ? "2.4" : "2.3",
         }),
         workDir,
         sourceUrl: url,
@@ -1043,7 +1082,11 @@ async function readyWrapper(
         "Set the remote wrapper address, or set Wrapper to On this server",
     };
   }
-  if (settings.wrapper === "local" && !nativeWrapper.tag) {
+  if (
+    settings.wrapper === "local" &&
+    !settings.amdlNext &&
+    !nativeWrapper.tag
+  ) {
     const problem = nativeWrapper.unavailable();
     if (problem) return { ok: false, message: problem };
     startInBackground();
@@ -1057,7 +1100,7 @@ async function readyWrapper(
   return null;
 }
 
-async function listAccounts(signal: AbortSignal) {
+async function listAccounts(signal?: AbortSignal) {
   const list = await engine.api<{ accounts: WrapperAccount[] }>(
     "GET",
     "/accounts",

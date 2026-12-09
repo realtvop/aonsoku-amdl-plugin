@@ -28,7 +28,7 @@ const FINISHED_ITEM = new Set(["completed", "skipped_existing"]);
 export type Quality = "alac" | "atmos" | "aac" | "custom";
 
 /** The codecs AMDL 2.3 takes in `quality_priority`. */
-export const CODECS = new Set([
+const CODECS_2_3 = new Set([
   "alac",
   "ec3",
   "ac3",
@@ -37,6 +37,23 @@ export const CODECS = new Set([
   "aac-downmix",
   "aac-lc",
 ]);
+
+/** AMDL 2.4's: `aac-lc` became `aac`, and the HE-AAC kinds are new. */
+const CODECS_2_4 = new Set([
+  "alac",
+  "ec3",
+  "ac3",
+  "aac",
+  "aac-binaural",
+  "aac-downmix",
+  "he",
+  "xhe",
+  "he-binaural",
+  "he-downmix",
+]);
+
+/** Every codec either line takes, for the Custom codec order setting. */
+export const CODECS = new Set([...CODECS_2_3, ...CODECS_2_4]);
 
 const PRESETS: Record<Exclude<Quality, "custom">, string[]> = {
   alac: ["alac", "aac", "aac-lc"],
@@ -62,6 +79,8 @@ export interface Overrides {
 
 export interface QualityChoice {
   quality: Quality;
+  /** The AMDL line the download runs on; 2.3 unless the 2.4 one is on. */
+  amdl?: "2.3" | "2.4";
   /** The order for `custom`; empty falls back to Lossless's. */
   codecs?: string[];
   /** Whether a codec Apple lacks falls back to the next one. */
@@ -72,14 +91,23 @@ export interface QualityChoice {
 
 /** AMDL's quality overrides for one download. */
 export function qualityOverrides(choice: QualityChoice): Overrides {
-  const priority =
-    choice.quality === "custom"
-      ? choice.codecs?.length
-        ? choice.codecs
-        : PRESETS.alac
-      : PRESETS[choice.quality];
+  const known = choice.amdl === "2.4" ? CODECS_2_4 : CODECS_2_3;
+  // Codecs this line lacks are left out; 2.4 reads `aac-lc` as `aac`.
+  const usable = (codecs: string[]) => [
+    ...new Set(
+      codecs
+        .map((codec) =>
+          choice.amdl === "2.4" && codec === "aac-lc" ? "aac" : codec,
+        )
+        .filter((codec) => known.has(codec)),
+    ),
+  ];
+  const custom = choice.quality === "custom" ? usable(choice.codecs ?? []) : [];
+  const priority = custom.length
+    ? custom
+    : usable(PRESETS[choice.quality === "custom" ? "alac" : choice.quality]);
   return {
-    quality_priority: [...priority],
+    quality_priority: priority,
     codec_alternative: choice.fallback ?? true,
     alac_max_sample_rate: choice.maxSampleRate,
     alac_max_bit_depth: choice.maxBitDepth ?? 24,

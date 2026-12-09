@@ -4,11 +4,12 @@
  * in the plugin's data folder. The newest tag comes from github.com's
  * `releases/latest` redirect (no API rate limit); each archive must match
  * the release's `SHA256SUMS` before it is unpacked, and must answer
- * `version` before `state.json` points at it. Only patch releases of the
+ * `version` before `state.json` points at it. Only patch releases of a
  * minor version this plugin was tested with are taken: AMDL changes its
  * command line and wrapper within a major (2.4 dropped the local wrapper
  * the plugin starts), so a newer minor waits for a plugin update, and an
- * installed one outside that line is replaced by the tested release.
+ * installed one outside the chosen line is replaced by its tested release.
+ * The line is 2.3 unless the operator turns on the experimental 2.4.
  */
 import {
   mkdir,
@@ -24,6 +25,8 @@ import { gunzipSync } from "node:zlib";
 export const REPOSITORY = "AMDL-Web/apple-music-downloader";
 /** The release this plugin was tested with; later patches of it are taken. */
 export const TESTED_TAG = "v2.3.0";
+/** The experimental line: AMDL's own engine, no local wrapper to start. */
+export const NEXT_TAG = "v2.4.0";
 const TAG = /^v(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/;
 const CHECK_INTERVAL_MS = 6 * 60 * 60_000;
 const RETRY_MS = 4 * 60_000;
@@ -183,6 +186,8 @@ export class ManagedAmdl {
   #job: Promise<UpdateResult> | null = null;
   #progress: { tag: string; received: number; total: number } | null = null;
   #failure: { message: string; at: number } | null = null;
+  /** The tested release whose line is run: `TESTED_TAG` or `NEXT_TAG`. */
+  #tested = TESTED_TAG;
   /** Called when an install starts and ends, so health can be reported. */
   onChange: (() => void) | null = null;
   /**
@@ -194,9 +199,14 @@ export class ManagedAmdl {
   readonly supported =
     assetFor("v0.0.0", process.platform, process.arch) !== null;
 
-  async configure(dataDir: string, proxy: string | null) {
+  async configure(
+    dataDir: string,
+    proxy: string | null,
+    tested: string = TESTED_TAG,
+  ) {
     this.#root = path.join(dataDir, "amdl-bin");
     this.#proxy = proxy;
+    this.#tested = tested;
     await mkdir(this.#root, { recursive: true });
     try {
       const saved = JSON.parse(
@@ -214,7 +224,7 @@ export class ManagedAmdl {
     if (!this.#root || !installed) return null;
     // A release outside the tested line (one installed before the plugin
     // pinned it) is not run: the tested one is installed in its place.
-    if (!keepsInstalled(installed.tag, TESTED_TAG)) return null;
+    if (!keepsInstalled(installed.tag, this.#tested)) return null;
     return {
       path: path.join(this.#root, installed.dir, "amdl"),
       version: installed.version,
@@ -239,7 +249,7 @@ export class ManagedAmdl {
     if (now - checkedAt >= wait) this.#start(false).catch(() => {});
   }
 
-  /** Installs the newest patch of the tested release (always with `force`). */
+  /** Installs the newest patch of the chosen line (always with `force`). */
   async update(force: boolean): Promise<UpdateResult> {
     if (!this.#root) throw new Error("AMDL is set by AMDL_BIN");
     if (!this.supported) throw new Error(this.unsupportedMessage());
@@ -289,7 +299,7 @@ export class ManagedAmdl {
     const installed = this.#state.installed;
     const latest = this.#state.latest;
     if (installed && latest) {
-      const target = targetTag(latest);
+      const target = targetTag(latest, this.#tested);
       if (!keepsInstalled(installed.tag, target)) {
         return `AMDL ${target} available`;
       }
@@ -331,7 +341,7 @@ export class ManagedAmdl {
         this.#failure = { message: errorMessage(error), at: Date.now() };
       throw error;
     }
-    const tag = targetTag(latest);
+    const tag = targetTag(latest, this.#tested);
     if (tag !== latest) {
       console.error(
         `AMDL ${latest} is out; this plugin runs ${tag} until it is updated for it`,

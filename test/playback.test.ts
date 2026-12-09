@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
 import type { WebToken } from "../src/apple/token";
 import {
   contentKey,
@@ -13,7 +16,7 @@ import {
   WEB_PLAYBACK_URL,
   WebPlayback,
 } from "../src/web/playback";
-import { AccountTokens } from "../src/web/tokens";
+import { AccountTokens, engineTokens, wrapperTokens } from "../src/web/tokens";
 
 // A 16-byte KID behind a Widevine PSSH-style prefix, as Apple's URIs carry.
 const KID = Buffer.concat([
@@ -219,7 +222,7 @@ describe("the web playback flow", () => {
       },
     };
     const tokens = new AccountTokens();
-    tokens.configure(null, helper);
+    tokens.configure(null, wrapperTokens(helper));
     developer.token = "dev-1";
     const playback = new WebPlayback({
       token: developer as unknown as WebToken,
@@ -299,9 +302,49 @@ describe("the web playback flow", () => {
 
   test("a token in the settings wins and is never refreshed", async () => {
     const tokens = new AccountTokens();
-    tokens.configure("typed", {} as HelperClient);
+    tokens.configure("typed", wrapperTokens({} as HelperClient));
     expect(await tokens.get()).toBe("typed");
     expect(await tokens.refused("typed")).toBeNull();
     expect(tokens.source).toBe("setting");
+  });
+});
+
+describe("AMDL 2.4's account tokens", () => {
+  test("come from the default account's session", async () => {
+    const root = await mkdtemp(path.join(tmpdir(), "engine-tokens-"));
+    const account = async (id: string, username: string, token: string) => {
+      const dir = path.join(root, "accounts", id);
+      await mkdir(dir, { recursive: true });
+      await writeFile(
+        path.join(dir, "session.json"),
+        JSON.stringify({
+          dsid: "1",
+          passwordToken: "p",
+          mediaUserToken: token,
+        }),
+      );
+      await writeFile(
+        path.join(dir, "identity.json"),
+        JSON.stringify({ username }),
+      );
+    };
+    await account("a", "one@example.com", "token-one");
+    await account("b", "Two@example.com", "token-two");
+    const listed = [
+      { name: "two@example.com", region: "jp" },
+      { name: "one@example.com", region: "us" },
+    ];
+    expect(await engineTokens(root, async () => listed)()).toEqual({
+      token: "token-two",
+      region: "jp",
+    });
+    // Before AMDL lists its accounts, any signed-in one.
+    expect((await engineTokens(root, async () => [])())?.token).toMatch(
+      /^token-/,
+    );
+    expect(
+      await engineTokens(path.join(root, "none"), async () => listed)(),
+    ).toBeNull();
+    await rm(root, { recursive: true, force: true });
   });
 });

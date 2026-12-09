@@ -48,7 +48,10 @@ export const DEFAULT_DOWNLOAD_OPTIONS: DownloadOptions = {
 };
 
 export interface EngineConfig {
-  /** The wrapper to use; ignored when `local` is set. */
+  /**
+   * The wrapper to use; ignored when `local` is set. Empty with AMDL 2.4's
+   * own engine, which signs in and decrypts itself.
+   */
   wrapperUrl: string;
   wrapperToken: string | null;
   storefront: string;
@@ -57,8 +60,8 @@ export interface EngineConfig {
   /** Missing keys keep `DEFAULT_DOWNLOAD_OPTIONS`. */
   download?: Partial<DownloadOptions>;
   /**
-   * AMDL's own wrapper on this machine: the folder its runtime and accounts
-   * live in, and the runtime archive to import when it changes.
+   * AMDL 2.3's own wrapper on this machine: the folder its runtime and
+   * accounts live in, and the runtime archive to import when it changes.
    */
   local?: { dir: string; bundle: string } | null;
 }
@@ -98,7 +101,7 @@ export function renderConfig(
     '  level: "warn"',
     "wrapper:",
     `  address: ${q(config.local ? LOCAL_PLACEHOLDER : config.wrapperUrl)}`,
-    `  token: ${q(config.local ? "" : (config.wrapperToken ?? ""))}`,
+    `  token: ${q(config.local || !config.wrapperUrl ? "" : (config.wrapperToken ?? ""))}`,
     "catalog:",
     `  default_storefront: ${q(config.storefront)}`,
     '  album_track_url_mode: "song"',
@@ -187,8 +190,12 @@ export class Engine {
   /** Downloads in progress, so an update does not pull the engine away. */
   active = 0;
 
-  configure(dataDir: string) {
-    this.#root = path.join(dataDir, "amdl");
+  /**
+   * `folder` keeps each AMDL line's database and accounts apart: AMDL 2.4
+   * migrates a database 2.3 may not open again.
+   */
+  configure(dataDir: string, folder = "amdl") {
+    this.#root = path.join(dataDir, folder);
   }
 
   get root(): string {

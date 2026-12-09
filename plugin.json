@@ -2,7 +2,7 @@
   "$schema": "https://raw.githubusercontent.com/realtvop/aonsoku-reborn/main/companion-server/plugin.schema.json",
   "id": "apple-music",
   "name": "Apple Music",
-  "version": "0.6.3",
+  "version": "0.7.0",
   "description": "Search, preview and download Apple Music in Lossless, Dolby Atmos or AAC. Downloads need an Apple Music subscription.",
   "homepage": "https://github.com/realtvop/aonsoku-amdl-plugin",
   "repository": "realtvop/aonsoku-amdl-plugin",
@@ -61,6 +61,13 @@
       "description": "Only if its gateway asks for one."
     },
     {
+      "key": "amdl_next",
+      "type": "boolean",
+      "label": "AMDL 2.4 (experimental)",
+      "description": "On this server: AMDL signs in itself, no local wrapper. Its accounts are separate; sign in again.",
+      "default": false
+    },
+    {
       "key": "preview",
       "type": "select",
       "label": "Previews",
@@ -85,7 +92,7 @@
       "key": "codec_order",
       "type": "string",
       "label": "Custom codec order",
-      "description": "With Custom quality. Any of alac, ec3, ac3, aac, aac-binaural, aac-downmix, aac-lc.",
+      "description": "With Custom quality. Any of alac, ec3, ac3, aac, aac-binaural, aac-downmix; aac-lc on 2.3; he, xhe, he-binaural, he-downmix on 2.4.",
       "placeholder": "alac, ec3, aac"
     },
     {

@@ -152,6 +152,27 @@ describe("download helpers", () => {
     ).toEqual(["alac", "aac", "aac-lc"]);
   });
 
+  test("codecs follow the AMDL line in use", () => {
+    // 2.4 reads aac-lc as aac, once.
+    expect(
+      qualityOverrides({ quality: "alac", maxSampleRate: 1, amdl: "2.4" })
+        .quality_priority,
+    ).toEqual(["alac", "aac"]);
+    const custom = { quality: "custom" as const, maxSampleRate: 1 };
+    const codecs = ["xhe", "aac-lc", "alac"];
+    expect(
+      qualityOverrides({ ...custom, codecs, amdl: "2.4" }).quality_priority,
+    ).toEqual(["xhe", "aac", "alac"]);
+    // 2.3 has no HE-AAC: left out.
+    expect(
+      qualityOverrides({ ...custom, codecs, amdl: "2.3" }).quality_priority,
+    ).toEqual(["aac-lc", "alac"]);
+    expect(
+      qualityOverrides({ ...custom, codecs: ["xhe"], amdl: "2.3" })
+        .quality_priority,
+    ).toEqual(["alac", "aac", "aac-lc"]);
+  });
+
   test("a codec order keeps AMDL's codecs once each", () => {
     expect(parseCodecs(" ALAC, ec3 ec3,mp3 ; aac-lc")).toEqual([
       "alac",
