@@ -1,0 +1,49 @@
+# Paste this into the Companion's Workflows editor (Settings → Workflows →
+# New). AMDL already writes complete tags, artwork and lyrics, so the run
+# goes straight to review or import.
+id: apple-music-lossless
+name: Download from Apple Music
+description: Download a song, album or playlist in lossless (or Dolby Atmos) with tags, artwork and synced lyrics.
+version: 1
+
+inputs:
+  url:
+    type: string
+    label: Apple Music link
+    required: true
+    pattern: "^https://([a-z]+\\.)?music\\.apple\\.com/"
+  quality:
+    type: select
+    label: Quality
+    options: ["alac", "atmos", "aac"]
+    default: "alac"
+  max_sample_rate:
+    type: select
+    label: Highest ALAC sample rate
+    options: ["192000", "96000", "48000", "44100"]
+    default: "192000"
+  auto_import:
+    type: boolean
+    label: Import to Navidrome immediately
+    default: false
+
+concurrency:
+  group: apple-music
+  max_parallel: 2
+
+steps:
+  - id: fetch
+    name: Download from Apple Music
+    uses: provider/apple-music
+    with:
+      url: "${{ inputs.url }}"
+      quality: "${{ inputs.quality }}"
+      max_sample_rate: "${{ inputs.max_sample_rate }}"
+
+  - id: import
+    name: Import to Navidrome library
+    if: "${{ inputs.auto_import == true }}"
+    uses: builtin/navidrome-import
+    with:
+      input: "${{ steps.fetch.outputs.audio_paths }}"
+      on_duplicate: skip
