@@ -1,0 +1,17 @@
+{
+  "name": "aonsoku-plugin-apple-music",
+  "private": true,
+  "type": "module",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "test": "bun test",
+    "typecheck": "tsc --noEmit",
+    "lint": "biome check .",
+    "lint:fix": "biome check --write ."
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.0.6",
+    "@types/bun": "^1.3.0",
+    "typescript": "^5.9.0"
+  }
+}
