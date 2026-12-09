@@ -95,7 +95,7 @@ aonsoku-amdl-plugin/
 | v1 method | Apple Music |
 |---|---|
 | `search {query,type}` | `/v1/catalog/{sf}/search` (songs, albums, playlists). `qualityHint` from `audioTraits` (`hi-res-lossless`, `lossless`, `atmos`) |
-| `preview {externalId}` | `attributes.previews[0].url` (30 s AAC, no token, no wrapper) |
+| `preview {externalId}` | The whole song: `webPlayback` (developer + media-user-token) → Widevine AAC-LC HLS → amhelper challenge → `acquireWebPlaybackLicense` → amhelper keys and decrypt → cached `.m4a` with an added `sidx` seek index, served from a loopback Range server under a random path. Any failure (no token, region, slow first fetch past ~15 s) answers `attributes.previews[0].url` (30 s AAC clip) instead |
 | `artwork` | `artwork.url` template at 1200×1200 |
 | `download {params,workDir}` | AMDL engine job (song links become album-track links) → `{ files:[{path, metadata, externalId, sourceUrl}] }` with per-track log lines, progress, and cancel → `POST /downloads/{id}/cancel` |
 | `health` | token valid? AMDL installed? wrapper reachable and signed in (if configured)? → `healthy` / `degraded` with the reason |
@@ -230,3 +230,6 @@ only its commit memory.
 - Account-scoped taste: seeds per request keep the Companion device-level. Do we also want server-side watched
   artists (P3)? If so they must be keyed by the client's account scope hash, not stored globally.
 - Contract fixtures: every new route needs fixtures in `packages/core/src/companion/fixtures/` and core schemas.
+- Whole-song previews rely on amcore-go's embedded Widevine L3 device and Apple's web playback endpoints, either of
+  which Apple can revoke or change. They degrade to the 30-second clip, and health names the reason. amhelper is built
+  by this plugin's release CI from a pinned amcore-go tag and commit, since amcore-go publishes no binaries.

@@ -5,14 +5,18 @@ A Companion Server plugin that brings Apple Music into Aonsoku's
 
 - **Search** songs, albums and playlists in the Apple Music catalog, or
   paste an Apple Music link to find exactly that item.
-- **Preview** any song: 30-second clips play instantly in Aonsoku's player.
+- **Preview** any song in Aonsoku's player: the whole song, in the AAC
+  the Apple Music website plays, or Apple's 30-second clip when it cannot
+  be played whole.
 - **Download** songs, albums, playlists and stations in ALAC (up to
   24-bit/192 kHz), Dolby Atmos or AAC, with full tags, artwork and synced
   lyrics, through [AMDL](https://github.com/AMDL-Web/apple-music-downloader).
 
-Search and previews work right after you install the plugin. Downloads
-need an Apple Music subscription and a *wrapper*, a small service that
-holds your Apple Music sign-in and supplies decryption keys.
+Search and 30-second previews work right after you install the plugin.
+Whole-song previews need an Apple Music subscription, either through a
+wrapper-manager or a `media-user-token` (see below). Downloads need a
+subscription and a *wrapper*, a small service that holds your Apple Music
+sign-in and supplies decryption keys.
 
 > Only download music you are entitled to under your Apple Music
 > subscription, for your own personal use. You are responsible for
@@ -21,9 +25,10 @@ holds your Apple Music sign-in and supplies decryption keys.
 ## How it works
 
 ```
-Aonsoku ──► Companion Server ──► this plugin ──┬─► Apple Music catalog (search, previews, artwork)
+Aonsoku ──► Companion Server ──► this plugin ──┬─► Apple Music catalog (search, clips, artwork)
+                                               ├─► amhelper ──► Apple web playback (whole songs)
                                                └─► AMDL engine ──► wrapper ──► Apple
-                                                    (private, 127.0.0.1)
+                                                (both private, 127.0.0.1)
 ```
 
 - The plugin reads Apple Music's public catalog with the same token the
@@ -37,6 +42,21 @@ Aonsoku ──► Companion Server ──► this plugin ──┬─► Apple M
   checked against the release's `SHA256SUMS`, and kept up to date within
   AMDL 2.x. To use your own build instead, set `AMDL_BIN` in the
   Companion's environment (see below).
+- Previews play the way music.apple.com does: Apple's web playback answers
+  a Widevine-protected AAC stream (256 kbit/s), and amhelper, the web
+  playback helper from [amcore-go](https://github.com/AMDL-Web/amcore-go),
+  gets its key and decrypts it. The plugin keeps each song whole on the
+  server (up to 500 MB, the least recently played go first), so the player
+  can seek, and serves it to the Companion on a loopback port. The first
+  play of a song that takes more than about 15 seconds to fetch plays its
+  30-second clip, and the next play is whole. Previews never leave the
+  device that plays them, and they are not downloads: downloads always go
+  through AMDL in lossless.
+- amhelper has no releases of its own, so this plugin's releases build it
+  from a pinned amcore-go version for Linux and macOS (x86-64 and arm64).
+  The plugin downloads the build from the release of its own version and
+  checks it against that release's `SHA256SUMS`. To use your own build,
+  set `AMHELPER_BIN`.
 
 ## Install
 
@@ -99,6 +119,25 @@ shows who is signed in.
 A wrapper-manager can hold several accounts, one per storefront. Each
 account downloads from its own storefront.
 
+## Whole-song previews
+
+Whole songs need a `media-user-token`, the token music.apple.com keeps for
+a signed-in subscriber. The plugin finds one in either of two ways:
+
+- **wrapper-manager v2** (nothing to set): with a wrapper address (or the
+  `apple-music-wrapper` service) configured, amhelper asks the
+  wrapper-manager for the token of its signed-in account, and gets a new
+  one when Apple refuses the old.
+- **Media user token** setting: sign in at
+  [music.apple.com](https://music.apple.com) in a browser, open the
+  developer tools, and copy the value of the `media-user-token` cookie.
+  It lasts months, but this plugin cannot renew it; paste a new one when
+  previews fall back to clips with "token rejected" in the log.
+
+Health says which previews play (`Previews: whole songs`, or the reason
+they are clips). Songs not sold in the account's region play their clips.
+Set **Previews** to `clip` to never fetch whole songs.
+
 ## Settings
 
 | Setting | What it does |
@@ -109,6 +148,8 @@ account downloads from its own storefront.
 | Quality | `alac` (lossless, falling back to AAC), `atmos` (Dolby Atmos, falling back to ALAC then AAC) or `aac`. A workflow input can override it per run. |
 | Highest ALAC sample rate | Caps hi-res downloads, such as 48 kHz for players that cannot play 192 kHz. |
 | Lyrics | `line` or `word` synced lyrics, embedded and saved as `.lrc`; or `none`. |
+| Previews | `full` (whole songs, falling back to clips) or `clip` (30-second clips only). |
+| Media user token | The `media-user-token` for whole-song previews; empty asks a wrapper-manager v2 instead. |
 | Catalog proxy | An `http://`, `https://` or `socks5://` proxy for Apple Music and GitHub requests, for regions where they are blocked. |
 
 Changing a setting restarts the plugin and its engine. A download in
@@ -126,6 +167,11 @@ progress is lost, so wait for it to end first.
 
 Set `AMDL_BIN=/path/to/amdl` in the Companion's environment. The plugin
 then runs that binary and never downloads one. It needs AMDL 2.3 or later.
+
+Likewise, `AMHELPER_BIN=/path/to/amhelper` runs your own amhelper, such as
+one built with
+`go install github.com/AMDL-Web/amcore-go/cmd/amhelper@v0.2.4`, on
+platforms this plugin's releases have no build for.
 
 ## Workflow
 
