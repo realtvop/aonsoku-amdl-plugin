@@ -211,6 +211,11 @@ export class Engine {
     return this.#running !== null && !this.#running.exited;
   }
 
+  /** Started but not answering yet. */
+  get starting() {
+    return this.#starting !== null;
+  }
+
   /** The engine for `config`, started (or restarted with it) if needed. */
   async ensure(binary: string, config: EngineConfig): Promise<string> {
     const key = JSON.stringify([binary, config]);

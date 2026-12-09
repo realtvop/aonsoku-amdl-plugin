@@ -488,6 +488,8 @@ async function initialize(params: InitializeParams) {
 }
 
 let startingInBackground = false;
+/** Why the last start in the background failed, until one succeeds. */
+let engineFailure: string | null = null;
 
 /**
  * Starts the engine without holding up the caller (the local wrapper's
@@ -497,12 +499,41 @@ function startInBackground() {
   if (startingInBackground) return;
   startingInBackground = true;
   startEngine()
-    .then(() => health())
+    .then(() => {
+      engineFailure = null;
+      return health();
+    })
     .then((result) => reportStatus(result.status, result.message))
-    .catch((error) => console.error(`AMDL engine: ${error.message}`))
+    .catch((error) => {
+      engineFailure = explain(error).message;
+      console.error(`AMDL engine: ${engineFailure}`);
+      reportStatus("degraded", engineFailure);
+    })
     .finally(() => {
       startingInBackground = false;
     });
+}
+
+/**
+ * How long health waits on anything slow (Apple's web token, the engine's
+ * wrapper). The server allows it 30 s and counts a late answer as a
+ * failure, so health says what is still going on instead of waiting.
+ */
+const HEALTH_WAIT_MS = 8_000;
+
+/** `promise`'s value, or `late` if it takes longer than `ms`. */
+async function within<T, L>(promise: Promise<T>, ms: number, late: L) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([
+      promise,
+      new Promise<L>((resolve) => {
+        timer = setTimeout(() => resolve(late), ms);
+      }),
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 interface Health {
@@ -511,13 +542,20 @@ interface Health {
 }
 
 async function wrapperState(): Promise<Health> {
-  const status = await engine.api<{
-    ready: boolean;
-    logged_in: boolean;
-    regions: string[];
-    login_supported: boolean;
-    managed?: { mode?: string; last_error?: string; guest?: string };
-  }>("GET", "/wrapper/status");
+  const status = await engine
+    .api<{
+      ready: boolean;
+      logged_in: boolean;
+      regions: string[];
+      login_supported: boolean;
+      managed?: { mode?: string; last_error?: string; guest?: string };
+    }>("GET", "/wrapper/status", undefined, undefined, HEALTH_WAIT_MS)
+    .catch((error) => {
+      if ((error as Error).name !== "TimeoutError") throw error;
+      throw new Error(
+        `AMDL did not report its wrapper within ${HEALTH_WAIT_MS / 1000} s; it may be busy`,
+      );
+    });
   const name = builtInEngine()
     ? "AMDL"
     : status.managed
@@ -578,7 +616,14 @@ async function health(): Promise<Health> {
 async function baseHealth(): Promise<Health> {
   if (!token.cached) {
     try {
-      await token.get();
+      const fetched = await within(
+        token.get().then(() => true),
+        HEALTH_WAIT_MS,
+        false,
+      );
+      if (!fetched) {
+        return { status: "degraded", message: "Reaching Apple Music" };
+      }
     } catch (error) {
       return {
         status: "unavailable",
@@ -622,8 +667,16 @@ async function baseHealth(): Promise<Health> {
       };
     }
   }
+  if (!engine.running || engine.starting) {
+    // Starting takes up to a minute (the local wrapper loads its runtime):
+    // never inside health, which the server times.
+    startInBackground();
+    return {
+      status: "degraded",
+      message: (engineFailure ?? "The AMDL engine is starting") + suffix,
+    };
+  }
   try {
-    if (!engine.running) await startEngine();
     const state = await wrapperState();
     const notice = pinnedBinary ? null : managed.notice();
     return {
