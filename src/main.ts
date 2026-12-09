@@ -1,0 +1,556 @@
+/**
+ * Apple Music for the Aonsoku Companion Server.
+ *
+ * Search, 30-second previews and artwork come from Apple Music's catalog
+ * with the web player's token (./apple). Downloads go through a private
+ * AMDL engine (./amdl): ALAC up to 24-bit/192 kHz, Dolby Atmos or AAC,
+ * decrypted with the keys of a wrapper signed in to an Apple Music account.
+ */
+import { chmod, mkdir, writeFile } from "node:fs/promises";
+import path from "node:path";
+import { ManagedAmdl, versionOf } from "./amdl/binary";
+import {
+  AmdlDownloader,
+  explain,
+  type Quality,
+  qualityOverrides,
+} from "./amdl/download";
+import { AmdlError, Engine, type EngineConfig } from "./amdl/engine";
+import {
+  Catalog,
+  type Resource,
+  type SearchItem,
+  toSearchItem,
+} from "./apple/catalog";
+import {
+  albumSongUrl,
+  formatExternalId,
+  normalizeStorefront,
+  parseAppleMusicUrl,
+  parseExternalId,
+} from "./apple/links";
+import { WebToken } from "./apple/token";
+import {
+  type CallContext,
+  type InitializeParams,
+  PluginError,
+  reportStatus,
+  runPlugin,
+} from "./protocol";
+
+/** The managed service the README's config.toml example declares. */
+const WRAPPER_SERVICE = "apple-music-wrapper";
+const QUALITIES = new Set<Quality>(["alac", "atmos", "aac"]);
+const SAMPLE_RATES = new Set([44100, 48000, 96000, 192000]);
+const CACHE_LIMIT = 2000;
+
+interface Settings {
+  storefront: string;
+  wrapperUrl: string | null;
+  wrapperToken: string | null;
+  quality: Quality;
+  maxSampleRate: number;
+  lyrics: "line" | "word" | "none";
+  catalogProxy: string | null;
+}
+
+let settings: Settings = {
+  storefront: "us",
+  wrapperUrl: null,
+  wrapperToken: null,
+  quality: "alac",
+  maxSampleRate: 192000,
+  lyrics: "line",
+  catalogProxy: null,
+};
+let dataDir = "";
+/** The wrapper service's address, as the server last passed it. */
+let serviceWrapperUrl: string | null = null;
+
+/**
+ * The AMDL binary comes only from the environment (`AMDL_BIN`, set by the
+ * operator) or from AMDL's own releases, never from settings, so the app
+ * cannot make the server run a program of its choosing.
+ */
+const pinnedBinary = process.env.AMDL_BIN?.trim() || null;
+let pinnedVersion: string | null = null;
+const managed = new ManagedAmdl();
+const engine = new Engine();
+const downloader = new AmdlDownloader(engine);
+
+function catalogFetch(): typeof fetch {
+  const proxy = settings.catalogProxy;
+  if (!proxy || !/^https?:/i.test(proxy)) return fetch;
+  return ((input: string | URL | Request, init?: RequestInit) =>
+    fetch(input, { ...init, proxy } as RequestInit)) as typeof fetch;
+}
+
+let token = new WebToken(fetch);
+let catalog = new Catalog({ token, fetcher: fetch });
+
+/** Resources seen in search results, for previews and artwork. */
+const seen = new Map<string, Resource>();
+
+function remember(externalId: string, resource: Resource) {
+  seen.delete(externalId);
+  seen.set(externalId, resource);
+  if (seen.size > CACHE_LIMIT) seen.delete(seen.keys().next().value as string);
+}
+
+function httpUrl(
+  value: unknown,
+  protocols = ["http:", "https:"],
+): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    const url = new URL(value.trim());
+    return protocols.includes(url.protocol)
+      ? url.toString().replace(/\/$/, "")
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function parseSettings(values: Record<string, unknown>): Settings {
+  const quality = String(values.quality ?? "");
+  const rate = Number(values.max_sample_rate);
+  const lyrics = String(values.lyrics ?? "");
+  return {
+    storefront: normalizeStorefront(values.storefront),
+    wrapperUrl: httpUrl(values.wrapper_url),
+    wrapperToken:
+      typeof values.wrapper_token === "string" && values.wrapper_token.trim()
+        ? values.wrapper_token.trim()
+        : null,
+    quality: QUALITIES.has(quality as Quality) ? (quality as Quality) : "alac",
+    maxSampleRate: SAMPLE_RATES.has(rate) ? rate : 192000,
+    lyrics: lyrics === "word" || lyrics === "none" ? lyrics : "line",
+    catalogProxy: httpUrl(values.catalog_proxy, [
+      "http:",
+      "https:",
+      "socks5:",
+      "socks5h:",
+    ]),
+  };
+}
+
+function noteServices(services: unknown) {
+  const url = (
+    services as Record<string, { url?: string } | undefined> | undefined
+  )?.[WRAPPER_SERVICE]?.url;
+  if (url) serviceWrapperUrl = httpUrl(url);
+}
+
+function wrapperUrl(): string | null {
+  return settings.wrapperUrl ?? serviceWrapperUrl;
+}
+
+function engineConfig(wrapper: string): EngineConfig {
+  return {
+    wrapperUrl: wrapper,
+    wrapperToken: settings.wrapperToken,
+    storefront: settings.storefront,
+    lyrics: settings.lyrics,
+    catalogProxy: settings.catalogProxy,
+  };
+}
+
+async function binary(signal?: AbortSignal): Promise<string> {
+  if (pinnedBinary) return pinnedBinary;
+  await managed.ready(signal);
+  const executable = managed.executable();
+  if (!executable)
+    throw new PluginError("ENGINE_MISSING", "AMDL is not installed");
+  return executable.path;
+}
+
+/** Starts (or reuses) the engine for the wrapper the downloads should use. */
+async function startEngine(signal?: AbortSignal): Promise<void> {
+  const wrapper = wrapperUrl();
+  if (!wrapper) {
+    throw new PluginError(
+      "NO_WRAPPER",
+      `Set the wrapper address in the plugin's settings, or configure the ${WRAPPER_SERVICE} service`,
+    );
+  }
+  await engine.ensure(await binary(signal), engineConfig(wrapper));
+}
+
+/** A helper for the operator: AMDL's command line against this engine. */
+async function writeCliHelper() {
+  const dir = path.join(dataDir, "bin");
+  await mkdir(dir, { recursive: true });
+  const file = path.join(dir, "amdl-cli");
+  await writeFile(
+    file,
+    [
+      "#!/bin/sh",
+      "# AMDL's command line against the Apple Music plugin's engine, e.g.",
+      "#   amdl-cli wrapper status",
+      "#   amdl-cli wrapper login --username you@example.com",
+      "# The engine must be running: run the plugin's Check wrapper action first.",
+      'root="$(cd "$(dirname "$0")/.." && pwd)"',
+      'runtime="$root/amdl/runtime.json"',
+      'url=$(sed -n \'s/.*"url":"\\([^"]*\\)".*/\\1/p\' "$runtime")',
+      'bin=$(sed -n \'s/.*"binary":"\\([^"]*\\)".*/\\1/p\' "$runtime")',
+      'AMDL_URL="$url" exec "$bin" "$@"',
+      "",
+    ].join("\n"),
+  );
+  await chmod(file, 0o755);
+}
+
+async function initialize(params: InitializeParams) {
+  settings = parseSettings(params.settings ?? {});
+  dataDir = params.dataDir;
+  const fetcher = catalogFetch();
+  token = new WebToken(fetcher);
+  catalog = new Catalog({ token, fetcher });
+  await token.load(dataDir).catch(() => {});
+  engine.configure(dataDir);
+  await writeCliHelper().catch((error) => console.error(`amdl-cli: ${error}`));
+  if (pinnedBinary) {
+    pinnedVersion = await versionOf(pinnedBinary).catch((error) => {
+      console.error(`AMDL_BIN: ${error.message}`);
+      return null;
+    });
+  } else {
+    managed.onChange = () => {
+      health()
+        .then((result) => reportStatus(result.status, result.message))
+        .catch(() => {});
+    };
+    managed.beforeReplace = async () => {
+      if (engine.active > 0)
+        throw new Error("downloads are running; it installs once they end");
+      await engine.stop();
+    };
+    await managed
+      .configure(dataDir, settings.catalogProxy)
+      .catch((error) => console.error(`AMDL folder: ${error}`));
+    managed.maintain();
+  }
+  if (wrapperUrl())
+    startEngine().catch((error) =>
+      console.error(`AMDL engine: ${error.message}`),
+    );
+}
+
+interface Health {
+  status: "healthy" | "degraded" | "unavailable";
+  message: string | null;
+}
+
+async function wrapperState(): Promise<Health> {
+  const status = await engine.api<{
+    ready: boolean;
+    logged_in: boolean;
+    regions: string[];
+    login_supported: boolean;
+  }>("GET", "/wrapper/status");
+  if (!status.ready)
+    return { status: "degraded", message: "The wrapper is starting" };
+  if (!status.logged_in) {
+    return {
+      status: "degraded",
+      message: status.login_supported
+        ? "No Apple Music account is signed in to the wrapper; sign in with bin/amdl-cli wrapper login (see the README)"
+        : "The wrapper has no Apple Music account signed in",
+    };
+  }
+  const regions = status.regions.length
+    ? ` for ${status.regions.join(", ")}`
+    : "";
+  return { status: "healthy", message: `Ready to download${regions}` };
+}
+
+async function health(): Promise<Health> {
+  if (!token.cached) {
+    try {
+      await token.get();
+    } catch (error) {
+      return {
+        status: "unavailable",
+        message: `Cannot reach Apple Music: ${(error as Error).message}`,
+      };
+    }
+  }
+  const version = pinnedBinary
+    ? pinnedVersion
+    : (managed.executable()?.version ?? null);
+  const suffix = version ? ` · AMDL ${version}` : "";
+  if (!pinnedBinary) {
+    if (!managed.supported && !managed.executable()) {
+      return { status: "degraded", message: managed.unsupportedMessage() };
+    }
+    const notice = managed.notice();
+    if (notice && !managed.executable())
+      return { status: "degraded", message: notice };
+  } else if (!pinnedVersion) {
+    return {
+      status: "degraded",
+      message: `AMDL_BIN (${pinnedBinary}) does not run`,
+    };
+  }
+  if (!wrapperUrl()) {
+    return {
+      status: "healthy",
+      message: `Search and previews only: set the wrapper address to download${suffix}`,
+    };
+  }
+  try {
+    if (!engine.running) await startEngine();
+    const state = await wrapperState();
+    const notice = pinnedBinary ? null : managed.notice();
+    return {
+      status: state.status,
+      message: [state.message, notice].filter(Boolean).join(" · ") + suffix,
+    };
+  } catch (error) {
+    return { status: "degraded", message: explain(error).message };
+  }
+}
+
+async function searchLink(query: string): Promise<SearchItem[] | null> {
+  const link = parseAppleMusicUrl(query);
+  if (!link) return null;
+  const kind =
+    link.kind === "album" && link.songId
+      ? "song"
+      : link.kind === "song" ||
+          link.kind === "album" ||
+          link.kind === "playlist"
+        ? link.kind
+        : null;
+  if (!kind) return [];
+  const id = {
+    storefront: link.storefront,
+    kind,
+    id: kind === "song" ? (link.songId as string) : link.id,
+  } as const;
+  const resource = await catalog.resource(id);
+  const item = toSearchItem(resource, link.storefront);
+  if (!item) return [];
+  remember(item.externalId, resource);
+  return [{ ...item, sourceUrl: item.sourceUrl ?? link.url }];
+}
+
+async function search(params: Record<string, unknown>, context: CallContext) {
+  noteServices(params.services);
+  const query = String(params.query ?? "").trim();
+  if (!query) return { items: [] };
+  const fromLink = await searchLink(query);
+  if (fromLink) return { items: fromLink };
+  const type =
+    params.type === "album" || params.type === "playlist"
+      ? params.type
+      : "track";
+  const limit = Number(params.limit) || 20;
+  const items = await catalog.search(
+    settings.storefront,
+    query,
+    type,
+    limit,
+    context.signal,
+  );
+  return { items };
+}
+
+async function resourceFor(
+  externalId: unknown,
+  signal: AbortSignal,
+): Promise<Resource> {
+  const id = parseExternalId(externalId);
+  if (!id) throw new PluginError("INVALID_INPUT", "Not an Apple Music item");
+  const key = formatExternalId(id);
+  const cached = seen.get(key);
+  if (cached) return cached;
+  const resource = await catalog.resource(id, signal);
+  remember(key, resource);
+  return resource;
+}
+
+async function preview(params: Record<string, unknown>, context: CallContext) {
+  noteServices(params.services);
+  const id = parseExternalId(params.externalId);
+  if (id?.kind !== "song") {
+    throw new PluginError("NOT_SUPPORTED", "Only songs have previews");
+  }
+  const resource = await resourceFor(params.externalId, context.signal);
+  const url = resource.attributes?.previews?.[0]?.url;
+  if (!url)
+    throw new PluginError(
+      "NOT_FOUND",
+      "Apple Music has no preview of this song",
+    );
+  return { url, mimeType: "audio/mp4" };
+}
+
+async function artwork(params: Record<string, unknown>, context: CallContext) {
+  const resource = await resourceFor(params.externalId, context.signal);
+  const item = toSearchItem(
+    resource,
+    parseExternalId(params.externalId)?.storefront ?? "us",
+  );
+  return item?.artworkUrl ? { url: item.artworkUrl } : null;
+}
+
+/** The link AMDL downloads for what the user gave, and its lock key. */
+async function downloadTarget(input: string, signal: AbortSignal) {
+  const link = parseAppleMusicUrl(input);
+  if (!link) {
+    throw new PluginError(
+      "INVALID_INPUT",
+      "Not an Apple Music link (https://music.apple.com/…)",
+    );
+  }
+  const { storefront } = link;
+  switch (link.kind) {
+    case "album":
+      return {
+        url: link.songId
+          ? albumSongUrl(storefront, link.id, link.songId)
+          : `https://music.apple.com/${storefront}/album/${link.id}`,
+        lockKey: `album:${link.id}`,
+        storefront,
+      };
+    case "song": {
+      const song = await catalog.resource(
+        { storefront, kind: "song", id: link.id },
+        signal,
+      );
+      const albumId = song.relationships?.albums?.data?.[0]?.id;
+      if (!albumId) {
+        throw new PluginError(
+          "NOT_FOUND",
+          "Apple Music lists no album for this song",
+        );
+      }
+      return {
+        url: albumSongUrl(storefront, albumId, link.id),
+        lockKey: `album:${albumId}`,
+        storefront,
+      };
+    }
+    case "playlist":
+      return {
+        url: `https://music.apple.com/${storefront}/playlist/${link.id}`,
+        lockKey: `playlist:${link.id}`,
+        storefront,
+      };
+    case "station":
+      return { url: link.url, lockKey: `station:${link.id}`, storefront };
+    case "artist":
+      throw new PluginError(
+        "UNSUPPORTED_LINK",
+        "An artist link would download every release; download the albums you want instead",
+      );
+    case "music-video":
+      throw new PluginError(
+        "UNSUPPORTED_LINK",
+        "Music videos are not supported",
+      );
+    case "library-playlist":
+      throw new PluginError(
+        "UNSUPPORTED_LINK",
+        "Library playlists are private; share the playlist and use its public link",
+      );
+  }
+}
+
+async function download(params: Record<string, unknown>, context: CallContext) {
+  noteServices(params.services);
+  const input = (params.params ?? {}) as Record<string, unknown>;
+  const workDir = String(params.workDir ?? "");
+  if (!workDir) throw new PluginError("INVALID_INPUT", "No work folder");
+  const url = String(input.url ?? "").trim();
+  const quality = QUALITIES.has(input.quality as Quality)
+    ? (input.quality as Quality)
+    : settings.quality;
+  const rate = Number(input.max_sample_rate);
+  const maxSampleRate = SAMPLE_RATES.has(rate) ? rate : settings.maxSampleRate;
+
+  const target = await downloadTarget(url, context.signal);
+  if (!pinnedBinary && !managed.executable()) {
+    context.log("stdout", "Installing AMDL, the download engine…");
+  }
+  engine.active++;
+  try {
+    await startEngine(context.signal);
+    const files = await downloader.download(
+      {
+        url: target.url,
+        lockKey: target.lockKey,
+        overrides: qualityOverrides(quality, maxSampleRate),
+        workDir,
+        sourceUrl: url,
+        storefront: target.storefront,
+      },
+      {
+        signal: context.signal,
+        log: context.log,
+        progress: context.progress,
+      },
+    );
+    return { files };
+  } catch (error) {
+    throw error instanceof AmdlError ? explain(error) : error;
+  } finally {
+    engine.active--;
+  }
+}
+
+async function action(params: Record<string, unknown>) {
+  noteServices(params.services);
+  switch (params.action) {
+    case "check_wrapper": {
+      await startEngine();
+      const state = await wrapperState();
+      return { ok: state.status === "healthy", message: state.message };
+    }
+    case "update_amdl": {
+      if (pinnedBinary) {
+        return {
+          ok: false,
+          message: `AMDL is set by AMDL_BIN (${pinnedBinary})`,
+        };
+      }
+      const result = await managed.update(false);
+      return {
+        ok: true,
+        message: result.changed
+          ? `Updated AMDL ${result.from ?? ""} → ${result.version}`.replace(
+              "  ",
+              " ",
+            )
+          : `AMDL ${result.version} is the newest`,
+      };
+    }
+    default:
+      throw new PluginError(
+        "NOT_SUPPORTED",
+        `Unknown action ${String(params.action)}`,
+      );
+  }
+}
+
+process.on("SIGTERM", () => {
+  engine.killNow();
+  process.exit(0);
+});
+
+await runPlugin({
+  initialize,
+  health: async () => {
+    if (!pinnedBinary) managed.maintain();
+    return health();
+  },
+  search,
+  preview,
+  artwork,
+  download,
+  action,
+});
+engine.killNow();
+process.exit(0);

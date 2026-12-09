@@ -1,0 +1,87 @@
+{
+  "$schema": "https://raw.githubusercontent.com/realtvop/aonsoku-reborn/main/companion-server/plugin.schema.json",
+  "id": "apple-music",
+  "name": "Apple Music",
+  "version": "0.1.0",
+  "description": "Search Apple Music, preview songs, and download them in Lossless ALAC (up to 24-bit/192 kHz), Dolby Atmos or AAC with AMDL. Needs an Apple Music subscription and a wrapper signed in to it.",
+  "homepage": "https://github.com/realtvop/aonsoku-amdl-plugin",
+  "repository": "realtvop/aonsoku-amdl-plugin",
+  "engines": { "companion": ">=0.2.0" },
+  "protocolVersion": 1,
+  "command": ["bun", "src/main.ts"],
+  "capabilities": {
+    "search": true,
+    "instantPreview": true,
+    "download": true
+  },
+  "requiresServices": [],
+  "recommendedWorkflowId": "apple-music-lossless",
+  "callTimeoutMs": 30000,
+  "env": ["AMDL_BIN"],
+  "settings": [
+    {
+      "key": "storefront",
+      "type": "string",
+      "label": "Storefront",
+      "description": "Two-letter Apple Music country code to search in, such as us, jp or cn. Links keep their own storefront.",
+      "default": "us",
+      "placeholder": "us"
+    },
+    {
+      "key": "wrapper_url",
+      "type": "string",
+      "label": "Wrapper address",
+      "description": "The wrapper-manager (or wrapper-lite) that holds your Apple Music account, such as http://wrapper-manager:8080. Empty uses the server's apple-music-wrapper service when one is configured. Search and previews work without one.",
+      "placeholder": "http://wrapper-manager:8080"
+    },
+    {
+      "key": "wrapper_token",
+      "type": "secret",
+      "label": "Wrapper key",
+      "description": "Only for a wrapper behind a gateway that checks a bearer key."
+    },
+    {
+      "key": "quality",
+      "type": "select",
+      "label": "Default quality",
+      "description": "What a download asks for first when its workflow does not say. Each falls back to the next: Dolby Atmos to Lossless, Lossless to AAC.",
+      "options": ["alac", "atmos", "aac"],
+      "default": "alac"
+    },
+    {
+      "key": "max_sample_rate",
+      "type": "select",
+      "label": "Highest lossless sample rate",
+      "description": "Hi-Res Lossless goes up to 192000 Hz; 48000 keeps files at CD-like sizes.",
+      "options": ["192000", "96000", "48000", "44100"],
+      "default": "192000"
+    },
+    {
+      "key": "lyrics",
+      "type": "select",
+      "label": "Lyrics",
+      "description": "Synced lyrics saved with each song: line by line, word by word (enhanced LRC, where Apple has it), or none.",
+      "options": ["line", "word", "none"],
+      "default": "line"
+    },
+    {
+      "key": "catalog_proxy",
+      "type": "secret",
+      "label": "Catalog proxy",
+      "description": "Send Apple Music catalog requests through this proxy, such as socks5://warp:1080, for servers whose IP Apple throttles. Audio downloads stay direct.",
+      "placeholder": "socks5://host:1080"
+    }
+  ],
+  "actions": [
+    {
+      "id": "check_wrapper",
+      "label": "Check wrapper",
+      "description": "Starts the download engine and asks the wrapper whether an account is signed in and which storefronts it serves."
+    },
+    {
+      "id": "update_amdl",
+      "label": "Update AMDL",
+      "description": "Installs the newest AMDL release, the engine that downloads and decrypts."
+    }
+  ]
+}
