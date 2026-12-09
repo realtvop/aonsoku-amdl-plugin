@@ -8,7 +8,9 @@ import {
   checksumFor,
   compareTags,
   fileFromTarGz,
+  keepsInstalled,
   tagFromLocation,
+  targetTag,
 } from "../src/amdl/binary";
 import {
   AmdlDownloader,
@@ -71,6 +73,17 @@ describe("AMDL releases", () => {
     expect(compareTags("v2.3.0", "v2.3.0-rc.4")).toBe(1);
     expect(compareTags("v2.3.0", "v2.3.0")).toBe(0);
     expect(compareTags("v2.10.0", "v2.9.0")).toBe(1);
+  });
+
+  test("stays on the tested release line", () => {
+    expect(targetTag("v2.3.4", "v2.3.0")).toBe("v2.3.4");
+    expect(targetTag("v2.4.0", "v2.3.0")).toBe("v2.3.0");
+    expect(targetTag("v3.0.0", "v2.3.0")).toBe("v2.3.0");
+    expect(targetTag("v2.3.0-rc.1", "v2.3.0")).toBe("v2.3.0");
+    expect(keepsInstalled("v2.3.0", "v2.3.0")).toBe(true);
+    expect(keepsInstalled("v2.3.2", "v2.3.0")).toBe(true);
+    expect(keepsInstalled("v2.3.0", "v2.3.2")).toBe(false);
+    expect(keepsInstalled("v2.4.0", "v2.3.0")).toBe(false);
   });
 
   test("checksums", () => {

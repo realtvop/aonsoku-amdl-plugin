@@ -4,9 +4,11 @@
  * in the plugin's data folder. The newest tag comes from github.com's
  * `releases/latest` redirect (no API rate limit); each archive must match
  * the release's `SHA256SUMS` before it is unpacked, and must answer
- * `version` before `state.json` points at it. Only releases of the major
- * version this plugin was written against are installed, since a new major
- * may change the API the plugin drives.
+ * `version` before `state.json` points at it. Only patch releases of the
+ * minor version this plugin was tested with are taken: AMDL changes its
+ * command line and wrapper within a major (2.4 dropped the local wrapper
+ * the plugin starts), so a newer minor waits for a plugin update, and an
+ * installed one outside that line is replaced by the tested release.
  */
 import {
   mkdir,
@@ -20,7 +22,8 @@ import path from "node:path";
 import { gunzipSync } from "node:zlib";
 
 export const REPOSITORY = "AMDL-Web/apple-music-downloader";
-export const SUPPORTED_MAJOR = 2;
+/** The release this plugin was tested with; later patches of it are taken. */
+export const TESTED_TAG = "v2.3.0";
 const TAG = /^v(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/;
 const CHECK_INTERVAL_MS = 6 * 60 * 60_000;
 const RETRY_MS = 4 * 60_000;
@@ -53,6 +56,27 @@ export function compareTags(a: string, b: string): number {
   }
   // A prerelease sorts before its release.
   return Number(!a.includes("-")) - Number(!b.includes("-"));
+}
+
+const sameLine = (a: string, b: string) => {
+  const left = parseTag(a);
+  const right = parseTag(b);
+  return !!left && !!right && left[0] === right[0] && left[1] === right[1];
+};
+
+/**
+ * The release to run when GitHub's newest is `latest`: it, when it is a
+ * patch of the tested release, else the tested release.
+ */
+export function targetTag(latest: string, tested = TESTED_TAG): string {
+  return sameLine(latest, tested) && compareTags(latest, tested) >= 0
+    ? latest
+    : tested;
+}
+
+/** Whether an installed release can stay for `target`. */
+export function keepsInstalled(installed: string, target: string): boolean {
+  return sameLine(installed, target) && compareTags(installed, target) >= 0;
 }
 
 /** The tag a `releases/latest` redirect points at, or null. */
@@ -188,6 +212,9 @@ export class ManagedAmdl {
   executable(): { path: string; version: string } | null {
     const installed = this.#state.installed;
     if (!this.#root || !installed) return null;
+    // A release outside the tested line (one installed before the plugin
+    // pinned it) is not run: the tested one is installed in its place.
+    if (!keepsInstalled(installed.tag, TESTED_TAG)) return null;
     return {
       path: path.join(this.#root, installed.dir, "amdl"),
       version: installed.version,
@@ -212,7 +239,7 @@ export class ManagedAmdl {
     if (now - checkedAt >= wait) this.#start(false).catch(() => {});
   }
 
-  /** Installs the newest release of the supported major (always with `force`). */
+  /** Installs the newest patch of the tested release (always with `force`). */
   async update(force: boolean): Promise<UpdateResult> {
     if (!this.#root) throw new Error("AMDL is set by AMDL_BIN");
     if (!this.supported) throw new Error(this.unsupportedMessage());
@@ -261,8 +288,11 @@ export class ManagedAmdl {
     }
     const installed = this.#state.installed;
     const latest = this.#state.latest;
-    if (installed && latest && compareTags(latest, installed.tag) > 0) {
-      return `AMDL ${latest} available`;
+    if (installed && latest) {
+      const target = targetTag(latest);
+      if (!keepsInstalled(installed.tag, target)) {
+        return `AMDL ${target} available`;
+      }
     }
     return null;
   }
@@ -281,12 +311,12 @@ export class ManagedAmdl {
   async #run(force: boolean): Promise<UpdateResult> {
     const installed = this.executable() ? this.#state.installed : null;
     const from = installed?.version ?? null;
-    let tag: string;
+    let latest: string;
     try {
-      tag = await this.#latestTag();
+      latest = await this.#latestTag();
       this.#state = {
         ...this.#state,
-        latest: tag,
+        latest,
         checkedAt: new Date().toISOString(),
         checkError: null,
       };
@@ -301,19 +331,17 @@ export class ManagedAmdl {
         this.#failure = { message: errorMessage(error), at: Date.now() };
       throw error;
     }
-    const current = installed !== null && compareTags(tag, installed.tag) <= 0;
+    const tag = targetTag(latest);
+    if (tag !== latest) {
+      console.error(
+        `AMDL ${latest} is out; this plugin runs ${tag} until it is updated for it`,
+      );
+    }
+    const current = installed !== null && keepsInstalled(installed.tag, tag);
     if (current && !force) {
       this.#failure = null;
       await this.#save().catch(() => {});
       return { from, version: installed.version, changed: false };
-    }
-    if (parseTag(tag)?.[0] !== SUPPORTED_MAJOR) {
-      const message = `AMDL ${tag} is a new major version this plugin does not support yet`;
-      if (!installed) this.#failure = { message, at: Date.now() };
-      await this.#save().catch(() => {});
-      if (installed)
-        return { from, version: installed.version, changed: false };
-      throw new Error(message);
     }
     try {
       if (installed) await this.beforeReplace?.();
@@ -375,7 +403,7 @@ export class ManagedAmdl {
           sha256,
           installedAt: new Date().toISOString(),
         },
-        latest: tag,
+        latest: this.#state.latest ?? tag,
         checkedAt: new Date().toISOString(),
         checkError: null,
       };

@@ -40,8 +40,11 @@ Aonsoku ──► Companion Server ──► this plugin ──┬─► Apple M
   moves the finished files into the run's work folder, where the Companion
   stages them for review or imports them into Navidrome.
 - The AMDL binary is downloaded on first use from AMDL's GitHub releases,
-  checked against the release's `SHA256SUMS`, and kept up to date within
-  AMDL 2.x. To use your own build instead, set `AMDL_BIN` in the
+  checked against the release's `SHA256SUMS`, and kept on AMDL 2.3, the
+  release this plugin was tested with (patches of it are taken). AMDL 2.4
+  replaced the local wrapper the plugin starts, so it waits for a plugin
+  update; an AMDL 2.4 installed earlier is replaced by 2.3. To use your own
+  build instead, set `AMDL_BIN` in the
   Companion's environment (see below).
 - Previews play the way music.apple.com does: Apple's web playback answers
   a Widevine-protected AAC stream (256 kbit/s), and amhelper, the web
@@ -249,14 +252,15 @@ come from the account.
 - **Sign in**: signs an Apple Music account in, with its two-step code.
 - **Sign out**: signs an account out of the wrapper (by its Apple ID, as
   Check wrapper lists it) and deletes its data there.
-- **Update AMDL**: installs the newest AMDL 2.x release now, instead of
+- **Update AMDL**: installs the newest AMDL 2.3 release now, instead of
   waiting for the plugin's own check every six hours. It waits for running
   downloads to end.
 
 ### Using your own AMDL
 
 Set `AMDL_BIN=/path/to/amdl` in the Companion's environment. The plugin
-then runs that binary and never downloads one. It needs AMDL 2.3 or later.
+then runs that binary and never downloads one. It needs AMDL 2.3; 2.4
+no longer takes the local wrapper's `--wrapper-dir`.
 
 Likewise, `AMHELPER_BIN=/path/to/amhelper` runs your own amhelper, such as
 one built with
