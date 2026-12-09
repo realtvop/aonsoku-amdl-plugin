@@ -75,7 +75,7 @@ Companion's machine, or run a wrapper-manager yourself.
 
 ### A wrapper on this server (simplest)
 
-Set **Wrapper source** to `local`. The plugin then downloads AMDL's `native-lite`
+Set **Wrapper** to `On this server`. The plugin then downloads AMDL's `native-lite`
 wrapper for this machine (about 30 MB), the same build `amdl wrapper
 install` would pick: it reads AMDL's pin file and checks the download
 against its sha256. The download engine runs it on a loopback port, starts
@@ -93,7 +93,7 @@ accounts, which live in the plugin's data folder under `amdl/wrapper`.
   log has its output under `[amdl]`.
 
 Nothing of Apple's ships with this plugin: the runtime comes from AMDL's
-releases only when you set **Wrapper source** to `local`.
+releases only when you set **Wrapper** to `On this server`.
 
 ### A wrapper-manager
 
@@ -105,10 +105,10 @@ next to the Companion. With Docker Compose, copy the commented
 into the Companion's compose file. It listens on
 `http://wrapper-manager:8080` and keeps its accounts in that volume.
 
-Leave **Wrapper source** at `remote` and point the plugin at it in either of
+Leave **Wrapper** at `Remote` and point the plugin at it in either of
 these ways:
 
-- **Plugin setting:** set **Wrapper address** to
+- **Plugin setting:** set **Remote wrapper address** to
   `http://wrapper-manager:8080`.
 - **Companion service:** declare it in the Companion's `config.toml`, so
   other plugins and workflows can use it as well:
@@ -123,7 +123,7 @@ these ways:
   ```
 
 If the wrapper sits behind a gateway that checks a key, put the same key
-in **Wrapper key**.
+in **Remote wrapper key**.
 
 On arm64 hosts wrapper-manager runs only in its QEMU variant. See
 [AMDL's deployment notes](https://github.com/AMDL-Web/apple-music-downloader/blob/main/docs/deployment.md)
@@ -200,26 +200,26 @@ Set **Previews** to `clip` to never fetch whole songs.
 
 | Setting | What it does |
 |---|---|
-| Storefront | The country whose catalog search and links use, such as `us`, `jp` or `gb`. |
-| Wrapper source | `remote` (a wrapper-manager you run) or `local` (AMDL's own wrapper, downloaded for this server). 0.2.0's `external` reads as `remote`. |
-| Wrapper address | With a remote wrapper: the wrapper the downloads use. When empty, the `apple-music-wrapper` service is used. |
-| Wrapper key | The key a gateway in front of the wrapper checks, if any. |
-| Metadata storefront | The storefront whose names, in its own language, go into downloaded songs' tags, such as `jp` for Japanese names. See [Tags from another region](#tags-from-another-region). |
-| Default quality | `alac` (lossless, falling back to AAC), `atmos` (Dolby Atmos, falling back to ALAC then AAC), `aac`, or `custom` for Codec order. Used when a workflow leaves Quality at `default`. |
-| Codec order | With `custom`: the codecs to try in order, from `alac`, `ec3` (Atmos), `ac3`, `aac`, `aac-binaural`, `aac-downmix` and `aac-lc`. |
-| Fall back to the next codec | Off, a song Apple lacks in the first codec is not downloaded. |
-| Highest lossless sample rate | Caps hi-res downloads, such as 48 kHz for players that cannot play 192 kHz. |
-| Highest lossless bit depth | `24`, or `16` for CD-quality Lossless only. |
-| Lyrics | `line` or `word` synced lyrics, embedded; or `none`. |
-| Lyrics translation | Adds each line's translation, romanization, or both, where Apple has them. |
-| Cover size, Cover format, Embed cover | The embedded artwork: 5000 to 600 pixels, `jpg` or `png`, or none. |
-| Artist separator | Joins several credited artists in the artist tags, such as `; `; empty keeps Apple's "A & B". |
-| Check files, Lossless glitch repair | Verify each file; for Apple's damaged Lossless frames, fix only the structure (`end_only`) or also smooth the click (`conceal`). |
-| Albums at once, Songs at once, Tries per step | AMDL's concurrency and retries (defaults 2, 16 and 3). |
-| Media CDN address | An Apple audio CDN IP to use instead of DNS. |
-| Previews | `full` (whole songs, falling back to clips) or `clip` (30-second clips only). |
-| Media user token | The `media-user-token` for whole-song previews; empty asks a wrapper-manager v2 instead. |
-| Catalog proxy | An `http://`, `https://` or `socks5://` proxy for Apple Music and GitHub requests, for regions where they are blocked. |
+| Search region | The country search and links use, such as `us` or `jp`. |
+| Song names from region | Tags use this country's names and language. See [Tags from another region](#tags-from-another-region). |
+| Wrapper | `Remote` (a wrapper-manager you run) or `On this server` (AMDL's own, downloaded here). |
+| Remote wrapper address, key | The wrapper-manager and its gateway key. Empty address: the `apple-music-wrapper` service. |
+| Previews | `Whole song` (falling back to the clip) or `30-second clip`. |
+| Media user token | For whole-song previews; empty asks a wrapper-manager v2. |
+| Download quality | `Lossless`, `Dolby Atmos`, `AAC` (each falling back to the next) or `Custom`. |
+| Custom codec order | With `Custom`: any of `alac`, `ec3`, `ac3`, `aac`, `aac-binaural`, `aac-downmix`, `aac-lc`, in order. |
+| Fall back to the next codec | Off: a song Apple lacks in the first codec is skipped. |
+| Max sample rate, Max bit depth | Lossless limits. |
+| Lyrics, Lyrics extras | Synced lyrics by line or word; translation and romanization lines. |
+| Cover size, Cover format, Embed cover | The embedded artwork. |
+| Separator between artists | Joins several credited artists in the tags, such as `; `. |
+| Verify files, Damaged lossless audio | Check each file; for Apple's damaged Lossless frames, keep them bit-exact or remove the click. |
+| Albums at once, Songs at once, Attempts per step | AMDL's concurrency and retries. |
+| Apple CDN IP | An Apple audio server to use instead of DNS. |
+| Proxy | For Apple Music catalog and GitHub requests; audio stays direct. |
+
+Choices from 0.5 and earlier (`alac`, `192000`, `local`…) still read the
+same.
 
 Changing a setting restarts the plugin and its engine. A download in
 progress is lost, so wait for it to end first.
@@ -233,7 +233,7 @@ import.
 AMDL reads song details with the signed-in account, and Apple serves an
 account only its own region, so its tags are in that region's names (AMDL
 2.3 also asks for Simplified Chinese where the region offers it). With
-Metadata storefront set, the plugin reads each downloaded song again from
+Song names from region set, the plugin reads each downloaded song again from
 that storefront, in its own language, with the anonymous web token, which
 any storefront answers, and returns its title, artist, album, album
 artist, genre, track and disc numbers and year as the file's metadata.
@@ -270,14 +270,14 @@ Companion's workflow editor. Its inputs are:
 
 - `url`: a song, album, playlist or station link. Artist links, music
   videos and private library playlists are refused.
-- `quality` and `max_sample_rate`: `default` uses the plugin's settings;
+- Quality and Max sample rate: `Default` uses the plugin's settings;
   anything else overrides them for this run.
 - `auto_import`: imports into Navidrome without review.
 
 AMDL writes complete tags, artwork and lyrics. The Write tags step
 (`builtin/metadata-normalize`, which needs `python3` with mutagen on the
 server) puts the plugin's localized names into the files; without
-Metadata storefront it rewrites AMDL's own. Re-paste the
+Song names from region it rewrites AMDL's own. Re-paste the
 workflow after updating to 0.6.0 to get it.
 
 ## Develop

@@ -3,7 +3,7 @@
   "id": "apple-music",
   "name": "Apple Music",
   "version": "0.6.0",
-  "description": "Search Apple Music, preview whole songs in the web player's AAC, and download them in Lossless ALAC (up to 24-bit/192 kHz), Dolby Atmos or AAC with AMDL. Needs an Apple Music subscription and a wrapper signed in to it.",
+  "description": "Search, preview and download Apple Music in Lossless, Dolby Atmos or AAC. Downloads need an Apple Music subscription.",
   "homepage": "https://github.com/realtvop/aonsoku-amdl-plugin",
   "repository": "realtvop/aonsoku-amdl-plugin",
   "engines": {
@@ -28,185 +28,177 @@
     {
       "key": "storefront",
       "type": "string",
-      "label": "Storefront",
-      "description": "Two-letter Apple Music country code to search in, such as us, jp or cn. Links keep their own storefront.",
+      "label": "Search region",
+      "description": "Country code, such as us or jp.",
       "default": "us",
       "placeholder": "us"
     },
     {
       "key": "metadata_storefront",
       "type": "string",
-      "label": "Metadata storefront",
-      "description": "The storefront whose names go into downloaded songs' tags (title, artist, album, album artist, genre, numbers, year), in its own language, such as jp for Japanese names or tw for Traditional Chinese. They are read without your account, so any storefront works whatever region the wrapper's account is in. Empty keeps the names AMDL writes, which come from the account's region. A song this storefront lacks keeps AMDL's names.",
+      "label": "Song names from region",
+      "description": "Tags use this country's names and language, such as jp for Japanese. Empty: your account's region.",
       "placeholder": "jp"
     },
     {
       "key": "wrapper",
       "type": "select",
-      "label": "Wrapper source",
-      "description": "remote uses a wrapper-manager you run elsewhere (the address below, or the server's apple-music-wrapper service). local downloads AMDL's own wrapper for this server (about 30 MB, macOS on Apple silicon or Linux x86_64 only) and runs it with the download engine. Either way, sign in with Sign in below.",
-      "options": ["remote", "local"],
-      "default": "remote"
+      "label": "Wrapper",
+      "description": "Signs in to Apple Music for downloads.",
+      "options": ["Remote", "On this server"],
+      "default": "Remote"
     },
     {
       "key": "wrapper_url",
       "type": "string",
-      "label": "Wrapper address",
-      "description": "With a remote wrapper: the wrapper-manager (or wrapper-lite) that holds your Apple Music account, such as http://wrapper-manager:8080. Empty uses the server's apple-music-wrapper service when one is configured. Search and previews work without one.",
+      "label": "Remote wrapper address",
+      "description": "Empty: the server's wrapper service.",
       "placeholder": "http://wrapper-manager:8080"
     },
     {
       "key": "wrapper_token",
       "type": "secret",
-      "label": "Wrapper key",
-      "description": "With a remote wrapper: only for one behind a gateway that checks a bearer key."
+      "label": "Remote wrapper key",
+      "description": "Only if its gateway asks for one."
     },
     {
       "key": "preview",
       "type": "select",
       "label": "Previews",
-      "description": "Whole songs in the AAC the Apple Music website plays (kept on this server, up to 500 MB, so seeking works), or Apple's 30-second clips. Whole songs need a media-user-token or a wrapper-manager v2; a song that cannot be played whole plays its clip.",
-      "options": ["full", "clip"],
-      "default": "full"
+      "options": ["Whole song", "30-second clip"],
+      "default": "Whole song"
     },
     {
       "key": "media_user_token",
       "type": "secret",
       "label": "Media user token",
-      "description": "The media-user-token cookie of music.apple.com signed in to your subscription, for whole-song previews. Empty asks a wrapper-manager v2 for its account's token."
+      "description": "The media-user-token cookie from music.apple.com, for whole-song previews. Empty: ask the wrapper."
     },
     {
       "key": "quality",
       "type": "select",
-      "label": "Default quality",
-      "description": "What a download asks for when its workflow leaves Quality at default. Each falls back to the next: Dolby Atmos to Lossless, Lossless to AAC. custom uses Codec order below.",
-      "options": ["alac", "atmos", "aac", "custom"],
-      "default": "alac"
+      "label": "Download quality",
+      "description": "Falls back to the next quality when Apple lacks it.",
+      "options": ["Lossless", "Dolby Atmos", "AAC", "Custom"],
+      "default": "Lossless"
     },
     {
       "key": "codec_order",
       "type": "string",
-      "label": "Codec order",
-      "description": "With Default quality set to custom: the codecs to try, first choice first, separated by commas. alac (Lossless), ec3 (Dolby Atmos), ac3 (Dolby Digital), aac (256 kbps), aac-binaural (spatial AAC for headphones), aac-downmix (Dolby stereo downmix) and aac-lc (the web player's AAC). Empty uses Lossless's order.",
-      "placeholder": "alac, ec3, aac, aac-lc"
+      "label": "Custom codec order",
+      "description": "With Custom quality. Any of alac, ec3, ac3, aac, aac-binaural, aac-downmix, aac-lc.",
+      "placeholder": "alac, ec3, aac"
     },
     {
       "key": "codec_fallback",
       "type": "boolean",
       "label": "Fall back to the next codec",
-      "description": "When the first codec is missing or fails, try the next one in the order. Off, a song Apple lacks in the first codec is not downloaded.",
       "default": true
     },
     {
       "key": "max_sample_rate",
       "type": "select",
-      "label": "Highest lossless sample rate",
-      "description": "Hi-Res Lossless goes up to 192000 Hz; 48000 keeps files at CD-like sizes. Used when a workflow leaves it at default.",
-      "options": ["192000", "96000", "48000", "44100"],
-      "default": "192000"
+      "label": "Max sample rate",
+      "options": ["192 kHz", "96 kHz", "48 kHz", "44.1 kHz"],
+      "default": "192 kHz"
     },
     {
       "key": "max_bit_depth",
       "type": "select",
-      "label": "Highest lossless bit depth",
-      "description": "24 keeps Hi-Res Lossless; 16 takes only 16-bit Lossless (CD quality), skipping songs Apple has only in 24-bit unless they fall back.",
-      "options": ["24", "16"],
-      "default": "24"
+      "label": "Max bit depth",
+      "options": ["24-bit", "16-bit"],
+      "default": "24-bit"
     },
     {
       "key": "lyrics",
       "type": "select",
       "label": "Lyrics",
-      "description": "Synced lyrics embedded in each song: line by line, word by word (enhanced LRC, where Apple has it), or none.",
-      "options": ["line", "word", "none"],
-      "default": "line"
+      "options": ["Synced by line", "Synced by word", "None"],
+      "default": "Synced by line"
     },
     {
       "key": "lyrics_extras",
       "type": "select",
-      "label": "Lyrics translation",
-      "description": "Adds each line's translation and its romanization (romaji, pinyin, Korean romanization…) as extra lines at the same time, where Apple has them. Translations come from the account's region.",
-      "options": ["none", "translation", "pronunciation", "both"],
-      "default": "none"
+      "label": "Lyrics extras",
+      "options": [
+        "None",
+        "Translation",
+        "Romanization",
+        "Translation and romanization"
+      ],
+      "default": "None"
     },
     {
       "key": "cover_size",
       "type": "select",
       "label": "Cover size",
-      "description": "The embedded artwork's size in pixels; when Apple lacks it, the next smaller size.",
-      "options": ["5000x5000", "3000x3000", "1400x1400", "600x600"],
-      "default": "5000x5000"
+      "options": ["5000 px", "3000 px", "1400 px", "600 px"],
+      "default": "5000 px"
     },
     {
       "key": "cover_format",
       "type": "select",
       "label": "Cover format",
-      "description": "jpg is smaller; png is lossless and much larger.",
-      "options": ["jpg", "png"],
-      "default": "jpg"
+      "options": ["JPG", "PNG"],
+      "default": "JPG"
     },
     {
       "key": "embed_cover",
       "type": "boolean",
       "label": "Embed cover",
-      "description": "Put the album artwork into each file.",
       "default": true
     },
     {
       "key": "artist_separator",
       "type": "string",
-      "label": "Artist separator",
-      "description": "Joins several credited artists in the artist and album artist tags, such as \"; \" so Navidrome lists each. Empty keeps Apple's own text (\"A & B\"). Files always carry each artist in their ARTISTS tags too.",
+      "label": "Separator between artists",
+      "description": "Empty: Apple's own, such as “A & B”.",
       "placeholder": "; "
     },
     {
       "key": "check_integrity",
       "type": "boolean",
-      "label": "Check files",
-      "description": "Verify every downloaded file and repair Apple's known Lossless glitches; a damaged file is downloaded again.",
+      "label": "Verify files",
       "default": true
     },
     {
       "key": "alac_repair",
       "type": "select",
-      "label": "Lossless glitch repair",
-      "description": "For Lossless files Apple encoded with damaged frames: end_only fixes only the frame structure and keeps every sample bit-exact; conceal also smooths the damaged samples to remove the audible click (lossy at those points).",
-      "options": ["end_only", "conceal"],
-      "default": "end_only"
+      "label": "Damaged lossless audio",
+      "description": "Remove clicks changes the damaged samples.",
+      "options": ["Keep bit-exact", "Remove clicks"],
+      "default": "Keep bit-exact"
     },
     {
       "key": "running_jobs",
       "type": "number",
       "label": "Albums at once",
-      "description": "Albums or playlists AMDL downloads at the same time (1–32).",
       "default": 2
     },
     {
       "key": "parallel_downloads",
       "type": "number",
       "label": "Songs at once",
-      "description": "Songs transferred at the same time across all downloads (1–64). Fewer uses less memory and temporary space.",
       "default": 16
     },
     {
       "key": "max_attempts",
       "type": "number",
-      "label": "Tries per step",
-      "description": "How many times a download tries each step (details, cover, lyrics, each codec) before giving up (1–10).",
+      "label": "Attempts per step",
       "default": 3
     },
     {
       "key": "media_cdn_ip",
       "type": "string",
-      "label": "Media CDN address",
-      "description": "An IPv4 or IPv6 address of Apple's audio CDN to connect to instead of looking it up, for when the nearest one is slow. Empty uses DNS.",
+      "label": "Apple CDN IP",
+      "description": "Empty: DNS.",
       "placeholder": "17.253.85.134"
     },
     {
       "key": "catalog_proxy",
       "type": "secret",
-      "label": "Catalog proxy",
-      "description": "Send Apple Music catalog requests through this proxy, such as socks5://warp:1080, for servers whose IP Apple throttles. Audio downloads stay direct.",
+      "label": "Proxy",
+      "description": "For Apple Music catalog and GitHub requests. Audio stays direct.",
       "placeholder": "socks5://host:1080"
     }
   ],
@@ -214,12 +206,12 @@
     {
       "id": "check_wrapper",
       "label": "Check wrapper",
-      "description": "Starts the download engine and asks the wrapper which accounts are signed in and which storefronts it serves."
+      "description": "Shows the signed-in accounts and their regions."
     },
     {
       "id": "sign_in",
       "label": "Sign in",
-      "description": "Signs an Apple Music account in to the wrapper. The password goes to the wrapper once and is not stored here; Apple may then ask for a six-digit code.",
+      "description": "Your password goes only to the wrapper. Apple may ask for a code.",
       "inputs": [
         {
           "key": "apple_id",
@@ -239,13 +231,12 @@
     {
       "id": "sign_out",
       "label": "Sign out",
-      "description": "Signs an account out of the wrapper and deletes its data there.",
+      "description": "Also deletes the account's data in the wrapper.",
       "inputs": [
         {
           "key": "account",
           "type": "string",
           "label": "Apple ID",
-          "description": "As Check wrapper lists it.",
           "required": true
         }
       ]
@@ -253,7 +244,7 @@
     {
       "id": "update_amdl",
       "label": "Update AMDL",
-      "description": "Installs the newest AMDL release, the engine that downloads and decrypts."
+      "description": "Installs the newest download engine."
     }
   ]
 }

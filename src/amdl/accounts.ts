@@ -11,7 +11,8 @@ export type WrapperSource = "remote" | "local";
 
 /** The setting's value; 0.2.0 called the remote source `external`. */
 export function wrapperSource(value: unknown): WrapperSource {
-  return value === "local" ? "local" : "remote";
+  const choice = String(value ?? "").toLowerCase();
+  return choice === "local" || choice === "on this server" ? "local" : "remote";
 }
 
 export interface WrapperAccount {

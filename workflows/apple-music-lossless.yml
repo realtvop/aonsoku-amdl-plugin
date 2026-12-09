@@ -4,7 +4,7 @@
 # review or import.
 id: apple-music-lossless
 name: Download from Apple Music
-description: Download a song, album or playlist in lossless (or Dolby Atmos) with tags, artwork and synced lyrics.
+description: Download a song, album or playlist from Apple Music.
 version: 1
 
 inputs:
@@ -16,14 +16,13 @@ inputs:
   quality:
     type: select
     label: Quality
-    # default uses the plugin's Default quality (and Codec order).
-    options: ["default", "alac", "atmos", "aac"]
-    default: "default"
+    options: ["Default", "Lossless", "Dolby Atmos", "AAC"]
+    default: "Default"
   max_sample_rate:
     type: select
-    label: Highest ALAC sample rate
-    options: ["default", "192000", "96000", "48000", "44100"]
-    default: "default"
+    label: Max sample rate
+    options: ["Default", "192 kHz", "96 kHz", "48 kHz", "44.1 kHz"]
+    default: "Default"
   auto_import:
     type: boolean
     label: Import to Navidrome immediately
@@ -42,7 +41,7 @@ steps:
       quality: "${{ inputs.quality }}"
       max_sample_rate: "${{ inputs.max_sample_rate }}"
 
-  # Writes the plugin's names (from Metadata storefront) into the
+  # Writes the plugin's names (from Song names from region) into the
   # files; without those settings it rewrites AMDL's own tags unchanged.
   - id: tags
     name: Write tags

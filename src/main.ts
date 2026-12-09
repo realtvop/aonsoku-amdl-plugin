@@ -65,6 +65,17 @@ import { cachedRadioSource, recommendSongs } from "./apple/radio";
 import { songIdOf, songTags } from "./apple/tags";
 import { WebToken } from "./apple/token";
 import {
+  alacRepairChoice,
+  bitDepthChoice,
+  coverFormatChoice,
+  coverSizeChoice,
+  lyricsChoice,
+  lyricsExtrasChoice,
+  previewChoice,
+  qualityChoice,
+  sampleRateChoice,
+} from "./choices";
+import {
   type CallContext,
   type InitializeParams,
   PluginError,
@@ -79,9 +90,6 @@ import { AccountTokens } from "./web/tokens";
 
 /** The managed service the README's config.toml example declares. */
 const WRAPPER_SERVICE = "apple-music-wrapper";
-const QUALITIES = new Set<Quality>(["alac", "atmos", "aac", "custom"]);
-const COVER_SIZES = new Set(["5000x5000", "3000x3000", "1400x1400", "600x600"]);
-const SAMPLE_RATES = new Set([44100, 48000, 96000, 192000]);
 const CACHE_LIMIT = 2000;
 const manifest = (await Bun.file(
   new URL("../plugin.json", import.meta.url),
@@ -238,26 +246,18 @@ function flag(value: unknown, fallback: boolean): boolean {
 
 function downloadOptions(values: Record<string, unknown>): DownloadOptions {
   const defaults = DEFAULT_DOWNLOAD_OPTIONS;
-  const extras = String(values.lyrics_extras ?? "");
   const cdn = text(values.media_cdn_ip);
   return {
     artistSeparator:
       typeof values.artist_separator === "string"
         ? values.artist_separator.replace(/[\r\n]+/g, "")
         : "",
-    coverSize: COVER_SIZES.has(String(values.cover_size))
-      ? String(values.cover_size)
-      : defaults.coverSize,
-    coverFormat: values.cover_format === "png" ? "png" : "jpg",
+    coverSize: coverSizeChoice(values.cover_size) ?? defaults.coverSize,
+    coverFormat: coverFormatChoice(values.cover_format),
     embedCover: flag(values.embed_cover, true),
-    lyricsExtras:
-      extras === "both"
-        ? ["translation", "pronunciation"]
-        : extras === "translation" || extras === "pronunciation"
-          ? [extras]
-          : [],
+    lyricsExtras: lyricsExtrasChoice(values.lyrics_extras),
     checkIntegrity: flag(values.check_integrity, true),
-    alacRepair: values.alac_repair === "conceal" ? "conceal" : "end_only",
+    alacRepair: alacRepairChoice(values.alac_repair),
     parallelDownloads: count(
       values.parallel_downloads,
       1,
@@ -271,9 +271,6 @@ function downloadOptions(values: Record<string, unknown>): DownloadOptions {
 }
 
 function parseSettings(values: Record<string, unknown>): Settings {
-  const quality = String(values.quality ?? "");
-  const rate = Number(values.max_sample_rate);
-  const lyrics = String(values.lyrics ?? "");
   return {
     storefront: normalizeStorefront(values.storefront),
     wrapper: wrapperSource(values.wrapper),
@@ -282,12 +279,12 @@ function parseSettings(values: Record<string, unknown>): Settings {
       typeof values.wrapper_token === "string" && values.wrapper_token.trim()
         ? values.wrapper_token.trim()
         : null,
-    quality: QUALITIES.has(quality as Quality) ? (quality as Quality) : "alac",
+    quality: qualityChoice(values.quality) ?? "alac",
     codecs: parseCodecs(values.codec_order),
     codecFallback: flag(values.codec_fallback, true),
-    maxSampleRate: SAMPLE_RATES.has(rate) ? rate : 192000,
-    maxBitDepth: Number(values.max_bit_depth) === 16 ? 16 : 24,
-    lyrics: lyrics === "word" || lyrics === "none" ? lyrics : "line",
+    maxSampleRate: sampleRateChoice(values.max_sample_rate) ?? 192000,
+    maxBitDepth: bitDepthChoice(values.max_bit_depth),
+    lyrics: lyricsChoice(values.lyrics),
     metadataStorefront: text(values.metadata_storefront)
       ? normalizeStorefront(values.metadata_storefront, "") || null
       : null,
@@ -298,7 +295,7 @@ function parseSettings(values: Record<string, unknown>): Settings {
       "socks5:",
       "socks5h:",
     ]),
-    preview: values.preview === "clip" ? "clip" : "full",
+    preview: previewChoice(values.preview),
     mediaUserToken:
       typeof values.media_user_token === "string" &&
       values.media_user_token.trim()
@@ -372,7 +369,7 @@ async function startEngine(signal?: AbortSignal): Promise<void> {
   if (!wrapper) {
     throw new PluginError(
       "NO_WRAPPER",
-      `Set the wrapper address in the plugin's settings, set Wrapper to local, or configure the ${WRAPPER_SERVICE} service`,
+      `Set the wrapper address in the plugin's settings, set Wrapper to On this server, or configure the ${WRAPPER_SERVICE} service`,
     );
   }
   await engine.ensure(await binary(signal), engineConfig(wrapper));
@@ -570,7 +567,7 @@ async function baseHealth(): Promise<Health> {
   if (!hasWrapper()) {
     return {
       status: "healthy",
-      message: `Search and previews only: set the wrapper address, or set Wrapper to local, to download${suffix}`,
+      message: `Search and previews only: set the remote wrapper address, or set Wrapper to On this server, to download${suffix}`,
     };
   }
   if (settings.wrapper === "local") {
@@ -959,12 +956,10 @@ async function download(params: Record<string, unknown>, context: CallContext) {
   const workDir = String(params.workDir ?? "");
   if (!workDir) throw new PluginError("INVALID_INPUT", "No work folder");
   const url = String(input.url ?? "").trim();
-  // A workflow's "default" (or nothing) leaves these to the settings.
-  const quality = QUALITIES.has(input.quality as Quality)
-    ? (input.quality as Quality)
-    : settings.quality;
-  const rate = Number(input.max_sample_rate);
-  const maxSampleRate = SAMPLE_RATES.has(rate) ? rate : settings.maxSampleRate;
+  // A workflow's "Default" (or nothing) leaves these to the settings.
+  const quality = qualityChoice(input.quality) ?? settings.quality;
+  const maxSampleRate =
+    sampleRateChoice(input.max_sample_rate) ?? settings.maxSampleRate;
 
   const target = await downloadTarget(url, context.signal);
   if (!pinnedBinary && !managed.executable()) {
@@ -1004,7 +999,7 @@ async function download(params: Record<string, unknown>, context: CallContext) {
 }
 
 /**
- * With Metadata storefront set, replaces the downloaded songs' names with
+ * With Song names from region set, replaces the downloaded songs' names with
  * that storefront's, in its own language, read without an account (Apple
  * serves an account only its own region). A song the storefront lacks
  * keeps AMDL's tags; a failed lookup keeps them all.
@@ -1050,7 +1045,8 @@ async function readyWrapper(
   if (!hasWrapper()) {
     return {
       ok: false,
-      message: "Set the wrapper address, or set Wrapper source to local",
+      message:
+        "Set the remote wrapper address, or set Wrapper to On this server",
     };
   }
   if (settings.wrapper === "local" && !nativeWrapper.tag) {

@@ -24,7 +24,7 @@ const CANCEL_WAIT_MS = 20_000;
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 const FINISHED_ITEM = new Set(["completed", "skipped_existing"]);
 
-/** A preset codec order, or `custom` for the Codec order setting's. */
+/** A preset codec order, or `custom` for the Custom codec order setting. */
 export type Quality = "alac" | "atmos" | "aac" | "custom";
 
 /** The codecs AMDL 2.3 takes in `quality_priority`. */
