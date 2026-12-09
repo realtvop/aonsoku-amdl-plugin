@@ -18,6 +18,7 @@ import {
   qualityOverrides,
 } from "./amdl/download";
 import { AmdlError, Engine, type EngineConfig } from "./amdl/engine";
+import { NativeWrapper } from "./amdl/wrapper";
 import {
   Catalog,
   type Resource,
@@ -56,6 +57,8 @@ const manifest = (await Bun.file(
 
 interface Settings {
   storefront: string;
+  /** A wrapper elsewhere, or AMDL's own on this machine. */
+  wrapper: "external" | "local";
   wrapperUrl: string | null;
   wrapperToken: string | null;
   quality: Quality;
@@ -68,6 +71,7 @@ interface Settings {
 
 let settings: Settings = {
   storefront: "us",
+  wrapper: "external",
   wrapperUrl: null,
   wrapperToken: null,
   quality: "alac",
@@ -78,6 +82,9 @@ let settings: Settings = {
   mediaUserToken: null,
 };
 let dataDir = "";
+/** The loopback address of AMDL's own wrapper, once the engine runs it. */
+let localWrapperUrl: string | null = null;
+const nativeWrapper = new NativeWrapper();
 /** The wrapper service's address, as the server last passed it. */
 let serviceWrapperUrl: string | null = null;
 
@@ -104,7 +111,10 @@ let fullPreviews: FullPreviews | null = null;
 let previewServer: PreviewServer | null = null;
 
 function helperConfig(): HelperConfig {
-  return { wrapper: wrapperUrl(), wrapperToken: settings.wrapperToken };
+  return {
+    wrapper: wrapperUrl(),
+    wrapperToken: settings.wrapper === "local" ? null : settings.wrapperToken,
+  };
 }
 
 const helperClient: HelperClient = {
@@ -162,6 +172,7 @@ function parseSettings(values: Record<string, unknown>): Settings {
   const lyrics = String(values.lyrics ?? "");
   return {
     storefront: normalizeStorefront(values.storefront),
+    wrapper: values.wrapper === "local" ? "local" : "external",
     wrapperUrl: httpUrl(values.wrapper_url),
     wrapperToken:
       typeof values.wrapper_token === "string" && values.wrapper_token.trim()
@@ -193,8 +204,18 @@ function noteServices(services: unknown) {
   syncTokens();
 }
 
+/**
+ * The wrapper in use: AMDL's own once the engine runs it, else the
+ * setting, else the server's service.
+ */
 function wrapperUrl(): string | null {
+  if (settings.wrapper === "local") return localWrapperUrl;
   return settings.wrapperUrl ?? serviceWrapperUrl;
+}
+
+/** Whether downloads have a wrapper to use (or will once it starts). */
+function hasWrapper(): boolean {
+  return settings.wrapper === "local" || wrapperUrl() !== null;
 }
 
 function engineConfig(wrapper: string): EngineConfig {
@@ -218,11 +239,28 @@ async function binary(signal?: AbortSignal): Promise<string> {
 
 /** Starts (or reuses) the engine for the wrapper the downloads should use. */
 async function startEngine(signal?: AbortSignal): Promise<void> {
+  if (settings.wrapper === "local") {
+    const bundle = await nativeWrapper.bundle();
+    await engine.ensure(await binary(signal), {
+      ...engineConfig(""),
+      local: { dir: nativeWrapper.dir, bundle },
+    });
+    // AMDL picks its wrapper's loopback port; amhelper reads tokens there.
+    const info = await engine
+      .api<{ startup?: { wrapper_address?: string } }>("GET", "/system")
+      .catch(() => null);
+    const address = httpUrl(info?.startup?.wrapper_address);
+    if (address && address !== localWrapperUrl) {
+      localWrapperUrl = address;
+      syncTokens();
+    }
+    return;
+  }
   const wrapper = wrapperUrl();
   if (!wrapper) {
     throw new PluginError(
       "NO_WRAPPER",
-      `Set the wrapper address in the plugin's settings, or configure the ${WRAPPER_SERVICE} service`,
+      `Set the wrapper address in the plugin's settings, set Wrapper to local, or configure the ${WRAPPER_SERVICE} service`,
     );
   }
   await engine.ensure(await binary(signal), engineConfig(wrapper));
@@ -260,6 +298,9 @@ async function initialize(params: InitializeParams) {
   catalog = new Catalog({ token, fetcher });
   await token.load(dataDir).catch(() => {});
   engine.configure(dataDir);
+  await nativeWrapper
+    .configure(dataDir, settings.catalogProxy)
+    .catch((error) => console.error(`Local wrapper folder: ${error}`));
   syncTokens();
   helperBinary.configure({
     dataDir,
@@ -299,10 +340,25 @@ async function initialize(params: InitializeParams) {
       .catch((error) => console.error(`AMDL folder: ${error}`));
     managed.maintain();
   }
-  if (wrapperUrl())
-    startEngine().catch((error) =>
-      console.error(`AMDL engine: ${error.message}`),
-    );
+  if (hasWrapper()) startInBackground();
+}
+
+let startingInBackground = false;
+
+/**
+ * Starts the engine without holding up the caller (the local wrapper's
+ * first download takes a while), then tells the server how things stand.
+ */
+function startInBackground() {
+  if (startingInBackground) return;
+  startingInBackground = true;
+  startEngine()
+    .then(() => health())
+    .then((result) => reportStatus(result.status, result.message))
+    .catch((error) => console.error(`AMDL engine: ${error.message}`))
+    .finally(() => {
+      startingInBackground = false;
+    });
 }
 
 interface Health {
@@ -316,15 +372,23 @@ async function wrapperState(): Promise<Health> {
     logged_in: boolean;
     regions: string[];
     login_supported: boolean;
+    managed?: { mode?: string; last_error?: string; guest?: string };
   }>("GET", "/wrapper/status");
+  const name = status.managed ? "The local wrapper" : "The wrapper";
+  if (status.managed?.mode === "failed") {
+    return {
+      status: "degraded",
+      message: `The local wrapper failed${status.managed.last_error ? `: ${status.managed.last_error}` : ""}; the server log has its output`,
+    };
+  }
   if (!status.ready)
-    return { status: "degraded", message: "The wrapper is starting" };
+    return { status: "degraded", message: `${name} is starting` };
   if (!status.logged_in) {
     return {
       status: "degraded",
       message: status.login_supported
-        ? "No Apple Music account is signed in to the wrapper; sign in with bin/amdl-cli wrapper login (see the README)"
-        : "The wrapper has no Apple Music account signed in",
+        ? `No Apple Music account is signed in to ${name.toLowerCase()}; sign in with bin/amdl-cli wrapper login (see the README)`
+        : `${name} has no Apple Music account signed in`,
     };
   }
   const regions = status.regions.length
@@ -339,7 +403,9 @@ function clipReason(): string | null {
   const helperProblem = helperBinary.unavailable();
   if (helperProblem) return helperProblem;
   if (!tokens.source) {
-    return "add a media-user-token, or a wrapper-manager v2 address, for whole songs";
+    return settings.wrapper === "local"
+      ? "waiting for the local wrapper, or add a media-user-token"
+      : "add a media-user-token, or a wrapper-manager v2 address, for whole songs";
   }
   return null;
 }
@@ -388,11 +454,22 @@ async function baseHealth(): Promise<Health> {
       message: `AMDL_BIN (${pinnedBinary}) does not run`,
     };
   }
-  if (!wrapperUrl()) {
+  if (!hasWrapper()) {
     return {
       status: "healthy",
-      message: `Search and previews only: set the wrapper address to download${suffix}`,
+      message: `Search and previews only: set the wrapper address, or set Wrapper to local, to download${suffix}`,
     };
+  }
+  if (settings.wrapper === "local") {
+    const problem = nativeWrapper.unavailable();
+    if (problem) return { status: "degraded", message: problem + suffix };
+    if (!nativeWrapper.tag) {
+      startInBackground();
+      return {
+        status: "degraded",
+        message: `Downloading AMDL's local wrapper (about 30 MB)${suffix}`,
+      };
+    }
   }
   try {
     if (!engine.running) await startEngine();
@@ -610,6 +687,16 @@ async function action(params: Record<string, unknown>) {
   noteServices(params.services);
   switch (params.action) {
     case "check_wrapper": {
+      if (settings.wrapper === "local" && !nativeWrapper.tag) {
+        const problem = nativeWrapper.unavailable();
+        if (problem) return { ok: false, message: problem };
+        startInBackground();
+        return {
+          ok: false,
+          message:
+            "Downloading AMDL's local wrapper (about 30 MB); check again in a minute",
+        };
+      }
       await startEngine();
       const state = await wrapperState();
       return { ok: state.status === "healthy", message: state.message };
@@ -644,9 +731,14 @@ function stopPreviews() {
   previewServer?.stop();
 }
 
-process.on("SIGTERM", () => {
-  engine.killNow();
+process.on("SIGTERM", async () => {
+  // The server signals the whole process group, AMDL and its wrapper
+  // included, and kills it five seconds later: give AMDL most of that to
+  // close its database and stop the wrapper.
   helper.killNow();
+  stopPreviews();
+  await Promise.race([engine.stop(), Bun.sleep(4_000)]);
+  engine.killNow();
   process.exit(0);
 });
 
@@ -662,7 +754,8 @@ await runPlugin({
   download,
   action,
 });
-engine.killNow();
 helper.stop();
 stopPreviews();
+await Promise.race([engine.stop(), Bun.sleep(4_000)]);
+engine.killNow();
 process.exit(0);

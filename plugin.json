@@ -28,10 +28,18 @@
       "placeholder": "us"
     },
     {
+      "key": "wrapper",
+      "type": "select",
+      "label": "Wrapper",
+      "description": "external uses a wrapper-manager you run (the address below, or the server's apple-music-wrapper service). local downloads AMDL's own wrapper for this server (about 30 MB, macOS on Apple silicon or Linux x86_64 only) and runs it with the download engine; sign in once with bin/amdl-cli wrapper login.",
+      "options": ["external", "local"],
+      "default": "external"
+    },
+    {
       "key": "wrapper_url",
       "type": "string",
       "label": "Wrapper address",
-      "description": "The wrapper-manager (or wrapper-lite) that holds your Apple Music account, such as http://wrapper-manager:8080. Empty uses the server's apple-music-wrapper service when one is configured. Search and previews work without one.",
+      "description": "With an external wrapper: the wrapper-manager (or wrapper-lite) that holds your Apple Music account, such as http://wrapper-manager:8080. Empty uses the server's apple-music-wrapper service when one is configured. Search and previews work without one.",
       "placeholder": "http://wrapper-manager:8080"
     },
     {
