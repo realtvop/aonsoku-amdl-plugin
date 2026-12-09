@@ -27,7 +27,8 @@ const RETRY_MS = 4 * 60_000;
 const DOWNLOAD_TIMEOUT_MS = 10 * 60_000;
 const MAX_ARCHIVE_BYTES = 128 * 1024 * 1024;
 const MAX_BINARY_BYTES = 256 * 1024 * 1024;
-const DOWNLOAD_HOST = /^(?:github\.com|[a-z0-9-]+\.githubusercontent\.com)$/;
+export const DOWNLOAD_HOST =
+  /^(?:github\.com|[a-z0-9-]+\.githubusercontent\.com)$/;
 const STATE_FILE = "state.json";
 
 /** The release asset for a platform and architecture, or null if none. */

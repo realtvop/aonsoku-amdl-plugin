@@ -99,7 +99,10 @@ async function writeAtomic(file: string, text: string) {
 }
 
 /** Forwards a child's output to stderr, the server's log, line by line. */
-async function forward(stream: ReadableStream<Uint8Array>, prefix: string) {
+export async function forward(
+  stream: ReadableStream<Uint8Array>,
+  prefix: string,
+) {
   const decoder = new TextDecoder();
   let pending = "";
   for await (const chunk of stream) {
