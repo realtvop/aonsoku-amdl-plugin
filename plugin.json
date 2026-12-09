@@ -61,11 +61,12 @@
       "description": "Only if its gateway asks for one."
     },
     {
-      "key": "amdl_next",
-      "type": "boolean",
-      "label": "AMDL 2.4 (experimental)",
-      "description": "On this server: AMDL signs in itself, no local wrapper. Its accounts are separate; sign in again.",
-      "default": false
+      "key": "amdl_version",
+      "type": "select",
+      "label": "AMDL version",
+      "description": "2.4 signs in by itself, without a local wrapper. Its accounts are separate: sign in again.",
+      "options": ["2.3", "2.4 (experimental)"],
+      "default": "2.3"
     },
     {
       "key": "preview",

@@ -67,6 +67,7 @@ import { songIdOf, songTags } from "./apple/tags";
 import { WebToken } from "./apple/token";
 import {
   alacRepairChoice,
+  amdlVersionChoice,
   bitDepthChoice,
   coverFormatChoice,
   coverSizeChoice,
@@ -315,7 +316,7 @@ function parseSettings(values: Record<string, unknown>): Settings {
       "socks5h:",
     ]),
     preview: previewChoice(values.preview),
-    amdlNext: flag(values.amdl_next, false),
+    amdlNext: amdlVersionChoice(values.amdl_version) === "2.4",
     mediaUserToken:
       typeof values.media_user_token === "string" &&
       values.media_user_token.trim()
@@ -588,7 +589,9 @@ async function baseHealth(): Promise<Health> {
   const version = pinnedBinary
     ? pinnedVersion
     : (managed.executable()?.version ?? null);
-  const suffix = version ? ` · AMDL ${version}` : "";
+  const suffix = version
+    ? ` · AMDL ${version}${settings.amdlNext ? " (experimental)" : ""}`
+    : "";
   if (!pinnedBinary) {
     if (!managed.supported && !managed.executable()) {
       return { status: "degraded", message: managed.unsupportedMessage() };

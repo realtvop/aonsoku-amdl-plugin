@@ -80,6 +80,11 @@ export function alacRepairChoice(value: unknown): "end_only" | "conceal" {
     : "end_only";
 }
 
+/** The AMDL line to run: 2.3 unless 2.4 is chosen. */
+export function amdlVersionChoice(value: unknown): "2.3" | "2.4" {
+  return key(value).startsWith("2.4") ? "2.4" : "2.3";
+}
+
 export function previewChoice(value: unknown): "full" | "clip" {
   const choice = key(value);
   return choice === "clip" || choice.startsWith("30") ? "clip" : "full";

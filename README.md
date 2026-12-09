@@ -101,7 +101,7 @@ releases only when you set **Wrapper** to `On this server`.
 ### AMDL 2.4 (experimental)
 
 AMDL 2.4 signs in to Apple Music and decrypts by itself, so it needs no
-local wrapper. Turn on **AMDL 2.4 (experimental)** to try it:
+local wrapper. Set **AMDL version** to `2.4 (experimental)` to try it:
 
 - The plugin installs AMDL 2.4 instead of 2.3. It keeps 2.4's database and
   accounts in `amdl-next` in its data folder, apart from 2.3's `amdl`, so
@@ -224,7 +224,7 @@ Set **Previews** to `clip` to never fetch whole songs.
 | Search region | The country search and links use, such as `us` or `jp`. |
 | Song names from region | Tags use this country's names and language. See [Tags from another region](#tags-from-another-region). |
 | Wrapper | `Remote` (a wrapper-manager you run) or `On this server` (AMDL's own, downloaded here). |
-| AMDL 2.4 (experimental) | Runs AMDL 2.4, which signs in itself instead of using a local wrapper. See [AMDL 2.4](#amdl-24-experimental). |
+| AMDL version | `2.3`, or `2.4 (experimental)`, which signs in itself instead of using a local wrapper. See [AMDL 2.4](#amdl-24-experimental). The version running shows in the plugin's status. |
 | Remote wrapper address, key | The wrapper-manager and its gateway key. Empty address: the `apple-music-wrapper` service. |
 | Previews | `Whole song` (falling back to the clip) or `30-second clip`. |
 | Media user token | For whole-song previews; empty asks a wrapper-manager v2. |
@@ -279,7 +279,7 @@ come from the account.
 
 Set `AMDL_BIN=/path/to/amdl` in the Companion's environment. The plugin
 then runs that binary and never downloads one. It needs AMDL 2.3, or 2.4
-with **AMDL 2.4 (experimental)** on (2.4 no longer takes the local
+with **AMDL version** `2.4 (experimental)` (2.4 no longer takes the local
 wrapper's `--wrapper-dir`).
 
 Likewise, `AMHELPER_BIN=/path/to/amhelper` runs your own amhelper, such as

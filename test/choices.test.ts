@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { wrapperSource } from "../src/amdl/accounts";
 import {
   alacRepairChoice,
+  amdlVersionChoice,
   bitDepthChoice,
   coverFormatChoice,
   coverSizeChoice,
@@ -46,6 +47,9 @@ describe("select choices", () => {
     expect(alacRepairChoice("Remove clicks")).toBe("conceal");
     expect(alacRepairChoice("Keep bit-exact")).toBe("end_only");
     expect(previewChoice("30-second clip")).toBe("clip");
+    expect(amdlVersionChoice("2.4 (experimental)")).toBe("2.4");
+    expect(amdlVersionChoice("2.3")).toBe("2.3");
+    expect(amdlVersionChoice(undefined)).toBe("2.3");
     expect(previewChoice("Whole song")).toBe("full");
     expect(wrapperSource("On this server")).toBe("local");
     expect(wrapperSource("Remote")).toBe("remote");
