@@ -1,10 +1,12 @@
 /**
  * Apple Music for the Aonsoku Companion Server.
  *
- * Search, 30-second previews and artwork come from Apple Music's catalog
- * with the web player's token (./apple). Downloads go through a private
- * AMDL engine (./amdl): ALAC up to 24-bit/192 kHz, Dolby Atmos or AAC,
- * decrypted with the keys of a wrapper signed in to an Apple Music account.
+ * Search and artwork come from Apple Music's catalog with the web
+ * player's token (./apple). Previews are whole songs in the web player's
+ * AAC, decrypted by amhelper (./web), or Apple's 30-second clips when that
+ * cannot be done. Downloads go through a private AMDL engine (./amdl):
+ * ALAC up to 24-bit/192 kHz, Dolby Atmos or AAC, decrypted with the keys of
+ * a wrapper signed in to an Apple Music account.
  */
 import { chmod, mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -37,12 +39,20 @@ import {
   reportStatus,
   runPlugin,
 } from "./protocol";
+import { PreviewCache, PreviewServer } from "./web/cache";
+import { Helper, HelperBinary, type HelperConfig } from "./web/helper";
+import { type HelperClient, WebPlayback } from "./web/playback";
+import { FullPreviews } from "./web/preview";
+import { AccountTokens } from "./web/tokens";
 
 /** The managed service the README's config.toml example declares. */
 const WRAPPER_SERVICE = "apple-music-wrapper";
 const QUALITIES = new Set<Quality>(["alac", "atmos", "aac"]);
 const SAMPLE_RATES = new Set([44100, 48000, 96000, 192000]);
 const CACHE_LIMIT = 2000;
+const manifest = (await Bun.file(
+  new URL("../plugin.json", import.meta.url),
+).json()) as { version: string; repository: string };
 
 interface Settings {
   storefront: string;
@@ -52,6 +62,8 @@ interface Settings {
   maxSampleRate: number;
   lyrics: "line" | "word" | "none";
   catalogProxy: string | null;
+  preview: "full" | "clip";
+  mediaUserToken: string | null;
 }
 
 let settings: Settings = {
@@ -62,6 +74,8 @@ let settings: Settings = {
   maxSampleRate: 192000,
   lyrics: "line",
   catalogProxy: null,
+  preview: "full",
+  mediaUserToken: null,
 };
 let dataDir = "";
 /** The wrapper service's address, as the server last passed it. */
@@ -77,6 +91,36 @@ let pinnedVersion: string | null = null;
 const managed = new ManagedAmdl();
 const engine = new Engine();
 const downloader = new AmdlDownloader(engine);
+
+/**
+ * amhelper, like AMDL, comes only from the environment (`AMHELPER_BIN`) or
+ * from this plugin's own release of the same version.
+ */
+const helperBinary = new HelperBinary();
+const helper = new Helper(helperBinary);
+const tokens = new AccountTokens();
+let tokensKey = "";
+let fullPreviews: FullPreviews | null = null;
+let previewServer: PreviewServer | null = null;
+
+function helperConfig(): HelperConfig {
+  return { wrapper: wrapperUrl(), wrapperToken: settings.wrapperToken };
+}
+
+const helperClient: HelperClient = {
+  call: (method, route, body, signal) =>
+    helper.call(helperConfig(), method, route, body, signal),
+  open: (method, route, body, signal, timeoutMs) =>
+    helper.open(helperConfig(), method, route, body, signal, timeoutMs),
+};
+
+/** Points the token source at the current setting and wrapper. */
+function syncTokens() {
+  const key = JSON.stringify([settings.mediaUserToken, wrapperUrl()]);
+  if (key === tokensKey) return;
+  tokensKey = key;
+  tokens.configure(settings.mediaUserToken, wrapperUrl() ? helperClient : null);
+}
 
 function catalogFetch(): typeof fetch {
   const proxy = settings.catalogProxy;
@@ -132,6 +176,12 @@ function parseSettings(values: Record<string, unknown>): Settings {
       "socks5:",
       "socks5h:",
     ]),
+    preview: values.preview === "clip" ? "clip" : "full",
+    mediaUserToken:
+      typeof values.media_user_token === "string" &&
+      values.media_user_token.trim()
+        ? values.media_user_token.trim()
+        : null,
   };
 }
 
@@ -140,6 +190,7 @@ function noteServices(services: unknown) {
     services as Record<string, { url?: string } | undefined> | undefined
   )?.[WRAPPER_SERVICE]?.url;
   if (url) serviceWrapperUrl = httpUrl(url);
+  syncTokens();
 }
 
 function wrapperUrl(): string | null {
@@ -209,6 +260,23 @@ async function initialize(params: InitializeParams) {
   catalog = new Catalog({ token, fetcher });
   await token.load(dataDir).catch(() => {});
   engine.configure(dataDir);
+  syncTokens();
+  helperBinary.configure({
+    dataDir,
+    version: manifest.version,
+    repository: manifest.repository,
+    proxy: settings.catalogProxy,
+  });
+  helper.configure(dataDir);
+  const cache = new PreviewCache(path.join(dataDir, "previews"));
+  previewServer?.stop();
+  previewServer = new PreviewServer(cache);
+  fullPreviews = new FullPreviews(
+    cache,
+    previewServer,
+    new WebPlayback({ token, tokens, helper: helperClient, fetcher }),
+  );
+  cache.prune().catch(() => {});
   await writeCliHelper().catch((error) => console.error(`amdl-cli: ${error}`));
   if (pinnedBinary) {
     pinnedVersion = await versionOf(pinnedBinary).catch((error) => {
@@ -265,7 +333,34 @@ async function wrapperState(): Promise<Health> {
   return { status: "healthy", message: `Ready to download${regions}` };
 }
 
+/** Why previews are 30-second clips, or null when they are whole songs. */
+function clipReason(): string | null {
+  if (settings.preview === "clip") return "set to 30-second clips";
+  const helperProblem = helperBinary.unavailable();
+  if (helperProblem) return helperProblem;
+  if (!tokens.source) {
+    return "add a media-user-token, or a wrapper-manager v2 address, for whole songs";
+  }
+  return null;
+}
+
+function previewNote(): string {
+  const reason = clipReason();
+  return reason
+    ? `Previews: 30-second clips (${reason})`
+    : "Previews: whole songs";
+}
+
 async function health(): Promise<Health> {
+  const result = await baseHealth();
+  if (result.status === "unavailable") return result;
+  return {
+    status: result.status,
+    message: [result.message, previewNote()].filter(Boolean).join(" · "),
+  };
+}
+
+async function baseHealth(): Promise<Health> {
   if (!token.cached) {
     try {
       await token.get();
@@ -376,6 +471,16 @@ async function preview(params: Record<string, unknown>, context: CallContext) {
   const id = parseExternalId(params.externalId);
   if (id?.kind !== "song") {
     throw new PluginError("NOT_SUPPORTED", "Only songs have previews");
+  }
+  if (fullPreviews && !clipReason()) {
+    try {
+      const url = await fullPreviews.url(id.id, context.signal);
+      return { url, mimeType: "audio/mp4" };
+    } catch (error) {
+      console.error(
+        `Whole song ${id.id}: ${(error as Error).message}; playing the clip`,
+      );
+    }
   }
   const resource = await resourceFor(params.externalId, context.signal);
   const url = resource.attributes?.previews?.[0]?.url;
@@ -535,8 +640,13 @@ async function action(params: Record<string, unknown>) {
   }
 }
 
+function stopPreviews() {
+  previewServer?.stop();
+}
+
 process.on("SIGTERM", () => {
   engine.killNow();
+  helper.killNow();
   process.exit(0);
 });
 
@@ -553,4 +663,6 @@ await runPlugin({
   action,
 });
 engine.killNow();
+helper.stop();
+stopPreviews();
 process.exit(0);

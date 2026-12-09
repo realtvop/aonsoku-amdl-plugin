@@ -4,6 +4,7 @@
  * wrapper-manager v2 hands out through amhelper's `/token` (and refreshes
  * itself). The token never leaves the plugin: it goes only to Apple.
  */
+import { PluginError } from "../protocol";
 import type { HelperClient, UserTokens } from "./playback";
 
 const KEEP_MS = 30 * 60_000;
@@ -65,6 +66,13 @@ export class AccountTokens implements UserTokens {
             }
           : null;
         return token;
+      })
+      .catch((error) => {
+        // amhelper or the wrapper cannot give one: a setup problem, not the song's.
+        throw new PluginError(
+          "NO_USER_TOKEN",
+          `The wrapper gave no media-user-token: ${(error as Error).message}`,
+        );
       })
       .finally(() => {
         this.#loading = null;

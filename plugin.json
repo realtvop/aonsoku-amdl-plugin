@@ -2,8 +2,8 @@
   "$schema": "https://raw.githubusercontent.com/realtvop/aonsoku-reborn/main/companion-server/plugin.schema.json",
   "id": "apple-music",
   "name": "Apple Music",
-  "version": "0.1.0",
-  "description": "Search Apple Music, preview songs, and download them in Lossless ALAC (up to 24-bit/192 kHz), Dolby Atmos or AAC with AMDL. Needs an Apple Music subscription and a wrapper signed in to it.",
+  "version": "0.2.0",
+  "description": "Search Apple Music, preview whole songs in the web player's AAC, and download them in Lossless ALAC (up to 24-bit/192 kHz), Dolby Atmos or AAC with AMDL. Needs an Apple Music subscription and a wrapper signed in to it.",
   "homepage": "https://github.com/realtvop/aonsoku-amdl-plugin",
   "repository": "realtvop/aonsoku-amdl-plugin",
   "engines": { "companion": ">=0.2.0" },
@@ -17,7 +17,7 @@
   "requiresServices": [],
   "recommendedWorkflowId": "apple-music-lossless",
   "callTimeoutMs": 30000,
-  "env": ["AMDL_BIN"],
+  "env": ["AMDL_BIN", "AMHELPER_BIN"],
   "settings": [
     {
       "key": "storefront",
@@ -39,6 +39,20 @@
       "type": "secret",
       "label": "Wrapper key",
       "description": "Only for a wrapper behind a gateway that checks a bearer key."
+    },
+    {
+      "key": "preview",
+      "type": "select",
+      "label": "Previews",
+      "description": "Whole songs in the AAC the Apple Music website plays (kept on this server, up to 500 MB, so seeking works), or Apple's 30-second clips. Whole songs need a media-user-token or a wrapper-manager v2; a song that cannot be played whole plays its clip.",
+      "options": ["full", "clip"],
+      "default": "full"
+    },
+    {
+      "key": "media_user_token",
+      "type": "secret",
+      "label": "Media user token",
+      "description": "The media-user-token cookie of music.apple.com signed in to your subscription, for whole-song previews. Empty asks a wrapper-manager v2 for its account's token."
     },
     {
       "key": "quality",
