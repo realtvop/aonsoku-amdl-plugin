@@ -1,19 +1,39 @@
-# Publishes a release the Aonsoku Companion Server can install: push a tag
-# such as v0.2.0 (matching "version" in plugin.json) and this checks the
-# plugin, packs <id>-<version>.tar.gz with plugin.json at its root, builds
-# amhelper (amcore-go's web playback helper, which has no releases of its
-# own) for each platform, writes SHA256SUMS over all of them, and attaches
-# everything to a GitHub release. The plugin installs the amhelper of the
-# release that matches its own version.
+# Publishes a release the Aonsoku Companion Server can install. It checks
+# the plugin, packs <id>-<version>.tar.gz with plugin.json at its root,
+# builds amhelper (amcore-go's web playback helper, which has no releases of
+# its own) for each platform, writes SHA256SUMS over all of them, and
+# attaches everything to a GitHub release. The plugin installs the amhelper
+# of the release that matches its own version.
+#
+# Two ways to release:
+# - Run this workflow by hand on main (Actions → Release → Run workflow)
+#   with "patch", "minor", "major" or an exact version such as 0.8.0 or
+#   0.8.0-beta.1. It sets "version" in plugin.json, commits that to main,
+#   tags it v<version> and releases that tag in the same run. (A tag pushed
+#   with the workflow's own token starts no second run.)
+# - Or set "version" in plugin.json yourself and push a matching tag such
+#   as v0.8.0.
+# A version with a hyphen, such as 0.8.0-beta.1, is published as a
+# prerelease.
 name: Release
 
 on:
   push:
     tags: ["v*"]
   pull_request:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "patch, minor, major, or an exact version such as 0.8.0 or 0.8.0-beta.1"
+        required: true
+        default: patch
 
 permissions:
   contents: write
+
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && 'bump' || github.ref }}
+  cancel-in-progress: false
 
 env:
   # amcore-go's tag and the commit it must point at.
@@ -31,21 +51,89 @@ jobs:
       - run: bunx tsc --noEmit
       - run: bun test
 
-  release:
-    if: startsWith(github.ref, 'refs/tags/v')
+  bump:
+    if: github.event_name == 'workflow_dispatch'
     needs: check
     runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.bump.outputs.tag }}
+    steps:
+      - name: Require the default branch
+        if: github.ref_name != github.event.repository.default_branch
+        run: |
+          echo "Run this from ${{ github.event.repository.default_branch }}, not $GITHUB_REF_NAME" >&2
+          exit 1
+
+      - uses: actions/checkout@v4
+
+      - name: Set the version, commit and tag
+        id: bump
+        env:
+          INPUT: ${{ inputs.version }}
+        run: |
+          current=$(jq -r .version plugin.json)
+          base="${current%%-*}"
+          IFS=. read -r major minor patch <<< "$base"
+          input="${INPUT#v}"
+          case "$input" in
+            patch)
+              # 0.8.0-beta.1 → 0.8.0, 0.7.1 → 0.7.2
+              if [ "$base" != "$current" ]; then next="$base"
+              else next="$major.$minor.$((patch + 1))"; fi ;;
+            minor) next="$major.$((minor + 1)).0" ;;
+            major) next="$((major + 1)).0.0" ;;
+            *)
+              if ! [[ "$input" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+                echo "\"$INPUT\" is not patch, minor, major or a version like 0.8.0" >&2
+                exit 1
+              fi
+              next="$input" ;;
+          esac
+          tag="v$next"
+          if git ls-remote --exit-code --tags origin "refs/tags/$tag" >/dev/null; then
+            echo "$tag already exists" >&2
+            exit 1
+          fi
+          echo "$current → $next"
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ "$next" != "$current" ]; then
+            # Edit the one line so the rest of plugin.json keeps its layout.
+            sed -i -E "s/^  \"version\": \"[^\"]*\"/  \"version\": \"$next\"/" plugin.json
+            if [ "$(jq -r .version plugin.json)" != "$next" ] \
+              || [ "$(git diff --numstat | awk '{ print $1 "+" $2 }')" != "1+1" ]; then
+              echo "could not set the version in plugin.json" >&2
+              git diff >&2
+              exit 1
+            fi
+            git commit -am "chore: bump to $tag"
+          fi
+          git tag -a "$tag" -m "$tag"
+          git push --atomic origin "HEAD:refs/heads/$GITHUB_REF_NAME" "refs/tags/$tag"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+
+  release:
+    # Runs for a pushed tag, or after bump made one.
+    if: >-
+      !cancelled() && needs.check.result == 'success' &&
+      (startsWith(github.ref, 'refs/tags/v') || needs.bump.result == 'success')
+    needs: [check, bump]
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.bump.outputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: refs/tags/${{ env.TAG }}
 
       - name: Check the version
         id: meta
         run: |
           id=$(jq -r .id plugin.json)
           version=$(jq -r .version plugin.json)
-          tag="${GITHUB_REF_NAME#v}"
-          if [ "$version" != "$tag" ]; then
-            echo "plugin.json version $version does not match tag $GITHUB_REF_NAME" >&2
+          if [ "$version" != "${TAG#v}" ]; then
+            echo "plugin.json version $version does not match tag $TAG" >&2
             exit 1
           fi
           echo "archive=$id-$version.tar.gz" >> "$GITHUB_OUTPUT"
@@ -89,7 +177,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           prerelease=""
-          case "$GITHUB_REF_NAME" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" $prerelease --generate-notes \
+          case "$TAG" in *-*) prerelease="--prerelease" ;; esac
+          gh release create "$TAG" $prerelease --generate-notes \
             "dist/${{ steps.meta.outputs.archive }}" dist/amhelper_* \
             dist/SHA256SUMS

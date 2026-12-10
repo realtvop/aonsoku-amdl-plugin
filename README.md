@@ -327,9 +327,13 @@ bun run plugin:run ../path/to/aonsoku-amdl-plugin search '{"query":"daft punk","
 The tests run a fake `amdl` (`test/fixtures/fake-amdl.ts`) and never reach
 Apple or GitHub.
 
-To publish a release, push a tag such as `v0.1.0` that matches `version` in
-`plugin.json`. CI checks the plugin, packs it and attaches the archive and
-its `SHA256SUMS` to a GitHub release.
+To publish a release, run the **Release** workflow on `main` from the
+Actions tab with `patch`, `minor`, `major` or an exact version such as
+`0.8.0` (a version with a hyphen, such as `0.8.0-beta.1`, is a prerelease).
+It sets `version` in `plugin.json`, commits and tags that, checks the
+plugin, packs it, builds amhelper and attaches them with their
+`SHA256SUMS` to a GitHub release. Pushing a tag such as `v0.8.0` that
+matches `version` in `plugin.json` releases it the same way.
 
 ## License
 
