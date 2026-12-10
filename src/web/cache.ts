@@ -4,7 +4,8 @@
  * progressive audio without both, so each song is first written whole (and
  * indexed, ./fragments.ts) into the plugin's data folder, then served from
  * a loopback server under a random secret path. The least recently played
- * songs go once the cache passes its size.
+ * songs go once the cache passes its size. File names carry the format
+ * the plugin writes, and files of an older one are dropped.
  */
 import {
   mkdir,
@@ -16,11 +17,14 @@ import {
   writeFile,
 } from "node:fs/promises";
 import path from "node:path";
-import { indexFragments } from "./fragments";
+import { clearMovieDurations, indexFragments } from "./fragments";
 
 const DEFAULT_MAX_BYTES = 500 * 1024 * 1024;
 const MAX_SONG_BYTES = 200 * 1024 * 1024;
 const ID = /^\d{1,20}$/;
+/** Bumped when cached files must be written again: 2 has clear moov durations. */
+const FORMAT = "v2";
+const CACHED = new RegExp(`^(\\d{1,20})\\.${FORMAT}\\.m4a$`);
 
 export type ByteRange = { start: number; end: number };
 
@@ -56,7 +60,7 @@ export class PreviewCache {
 
   file(id: string): string {
     if (!ID.test(id)) throw new Error(`not a song id: ${id}`);
-    return path.join(this.dir, `${id}.m4a`);
+    return path.join(this.dir, `${id}.${FORMAT}.m4a`);
   }
 
   /** The cached file of a song, marked as just played, or null. */
@@ -105,6 +109,7 @@ export class PreviewCache {
     }
     if (size === 0) throw new Error("amhelper sent no audio");
     const whole = new Uint8Array(Bun.concatArrayBuffers(chunks));
+    clearMovieDurations(whole);
     const indexed = indexFragments(whole) ?? whole;
     const partial = path.join(
       this.dir,
@@ -120,7 +125,10 @@ export class PreviewCache {
     return file;
   }
 
-  /** Drops the least recently played songs (never `keep`) past the size. */
+  /**
+   * Drops the least recently played songs (never `keep`) past the size, and
+   * any file that is not a song in the current format.
+   */
   async prune(keep?: string) {
     const entries: { file: string; size: number; at: number; id: string }[] =
       [];
@@ -134,12 +142,13 @@ export class PreviewCache {
           await rm(file, { force: true });
         continue;
       }
-      entries.push({
-        file,
-        size: info.size,
-        at: info.mtimeMs,
-        id: name.replace(/\.m4a$/, ""),
-      });
+      const id = CACHED.exec(name)?.[1];
+      if (!id) {
+        // An older format's song (or a stray file).
+        await rm(file, { force: true });
+        continue;
+      }
+      entries.push({ file, size: info.size, at: info.mtimeMs, id });
     }
     let total = entries.reduce((sum, entry) => sum + entry.size, 0);
     for (const entry of entries.sort((a, b) => a.at - b.at)) {

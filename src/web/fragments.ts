@@ -1,5 +1,6 @@
 /**
- * Makes amhelper's fragmented M4A seekable. amhelper writes `moov` and
+ * Makes amhelper's fragmented M4A seekable, and its length right (see
+ * `clearMovieDurations`). amhelper writes `moov` and
  * then one-second `moof`+`mdat` pairs with no index, which ExoPlayer cannot
  * seek in at all and other players only by reading the whole file. A
  * `sidx` in front of the first `moof` lists every fragment's size and
@@ -103,6 +104,38 @@ function trafDuration(
       total += view.getUint32(at);
   }
   return total;
+}
+
+/**
+ * Zeroes the `mvhd`, `tkhd` and `mdhd` durations of a fragmented M4A, in
+ * place; true when it found a `moov` to clear. In a fragmented file those
+ * count only the samples in `moov` itself, which has none, but amhelper
+ * writes the whole song's length there, and AVFoundation adds the
+ * fragments to it: a song shows twice its length. The `sidx` (or the
+ * fragments) give the length instead. Nothing moves, so this is safe on any
+ * file `indexFragments` would refuse.
+ */
+export function clearMovieDurations(bytes: Uint8Array): boolean {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const top = boxes(bytes, view, 0, bytes.length);
+  const moov = top.find((b) => b.type === "moov");
+  if (!moov || !top.some((b) => b.type === "moof")) return false;
+  // Duration sits after the creation/modification times (and the
+  // timescale, or tkhd's track id and reserved word), 64-bit in version 1.
+  const clear = (box: Box | undefined, v0: number, v1: number) => {
+    if (!box || box.body + 4 > box.end) return;
+    const version = bytes[box.body];
+    const at = box.body + (version === 1 ? v1 : v0);
+    const width = version === 1 ? 8 : 4;
+    if (at + width <= box.end) bytes.fill(0, at, at + width);
+  };
+  clear(child(bytes, view, moov, "mvhd"), 16, 24);
+  for (const trak of children(bytes, view, moov, "trak")) {
+    clear(child(bytes, view, trak, "tkhd"), 20, 28);
+    const mdia = child(bytes, view, trak, "mdia");
+    clear(child(bytes, view, mdia, "mdhd"), 16, 24);
+  }
+  return true;
 }
 
 /**
