@@ -30,40 +30,49 @@ export function wrapperTokens(helper: HelperClient): TokenLoader {
     helper.call<TokenAnswer>("GET", "/token", undefined, signal);
 }
 
+/** An account as AMDL lists it; `id` names its folder too. */
+export interface EngineAccount {
+  id: string;
+  region: string;
+}
+
+/** AMDL's accounts, as `engineTokens` asks for them. */
+export interface EngineAccounts {
+  /** `GET /accounts`, default first; empty while the engine is not running. */
+  list(signal?: AbortSignal): Promise<EngineAccount[]>;
+  /** Has AMDL look its token up, which mints a missing or old one. */
+  refresh(id: string, signal?: AbortSignal): Promise<unknown>;
+}
+
 /**
- * The tokens AMDL's own engine mints for its accounts: AMDL 2.4 keeps each
- * account in `accounts/<id>/` next to its database, the token in
- * `session.json` (`mediaUserToken`) and the Apple ID in `identity.json`.
- * `accounts` lists AMDL's accounts (`GET /accounts`), default first, for
- * the one to use and its storefront. AMDL refreshes a token when Apple
- * refuses it or it nears expiry, so a refused one is read again.
+ * The tokens AMDL's own engine mints for its accounts. AMDL's state folder
+ * is `accounts` next to its database, and each account is in `accounts/<id>`
+ * inside that, with the token in `session.json` (`mediaUserToken`). AMDL
+ * mints and renews a token only when something asks it for one, and never
+ * hands it out, so it is asked first and the file read after.
  */
 export function engineTokens(
   root: string,
-  accounts: (
-    signal?: AbortSignal,
-  ) => Promise<{ name: string; region: string }[]>,
+  accounts: EngineAccounts,
 ): TokenLoader {
   return async (signal) => {
-    const dir = path.join(root, "accounts");
+    const dir = path.join(root, "accounts", "accounts");
+    const listed = await accounts.list(signal).catch(() => []);
+    for (const { id, region } of listed) {
+      // The id becomes a folder name: never one that leads elsewhere.
+      if (!id || path.basename(id) !== id || id === "..") continue;
+      await accounts.refresh(id, signal).catch(() => {});
+      const token = await sessionToken(path.join(dir, id));
+      if (token) return { token, region };
+    }
+    // The engine is not up yet: any signed-in account's.
     const entries = await readdir(dir, { withFileTypes: true }).catch(() => []);
-    const found = new Map<string, string>();
-    let first: string | null = null;
     for (const entry of entries) {
       if (!entry.isDirectory()) continue;
       const token = await sessionToken(path.join(dir, entry.name));
-      if (!token) continue;
-      const name = await appleId(path.join(dir, entry.name));
-      first ??= token;
-      if (name) found.set(name.toLowerCase(), token);
+      if (token) return { token };
     }
-    if (!first) return null;
-    const listed = await accounts(signal).catch(() => []);
-    for (const account of listed) {
-      const token = found.get(account.name.toLowerCase());
-      if (token) return { token, region: account.region };
-    }
-    return { token: first };
+    return null;
   };
 }
 
@@ -74,19 +83,6 @@ async function sessionToken(dir: string): Promise<string | null> {
     ) as Record<string, unknown>;
     const value = doc.mediaUserToken ?? doc.media_user_token;
     return typeof value === "string" && value.trim() ? value.trim() : null;
-  } catch {
-    return null;
-  }
-}
-
-async function appleId(dir: string): Promise<string | null> {
-  try {
-    const doc = JSON.parse(
-      await readFile(path.join(dir, "identity.json"), "utf8"),
-    ) as { username?: unknown };
-    return typeof doc.username === "string" && doc.username.trim()
-      ? doc.username.trim()
-      : null;
   } catch {
     return null;
   }

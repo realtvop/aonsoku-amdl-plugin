@@ -103,6 +103,9 @@ const manifest = (await Bun.file(
  */
 const LOGIN_TIMEOUT_MS = 115_000;
 
+/** AMDL minting a token; a feed's whole call has 30 seconds. */
+const TOKEN_TIMEOUT_MS = 15_000;
+
 interface Settings {
   storefront: string;
   /** A wrapper-manager elsewhere, or AMDL's own on this machine. */
@@ -194,12 +197,24 @@ function syncTokens() {
   if (key === tokensKey) return;
   tokensKey = key;
   if (builtIn) {
-    // AMDL 2.4 keeps its accounts' tokens next to its database.
-    const accounts = (signal?: AbortSignal) =>
-      engine.running ? listAccounts(signal) : Promise.resolve([]);
     tokens.configure(
       settings.mediaUserToken,
-      engineTokens(engine.root, accounts),
+      engineTokens(engine.root, {
+        list: async (signal) =>
+          engine.running
+            ? (await listAccounts(signal)).filter(
+                (account) => account.state === "active",
+              )
+            : [],
+        refresh: (id, signal) =>
+          engine.api(
+            "GET",
+            `/accounts/${encodeURIComponent(id)}/media-user-token`,
+            undefined,
+            signal,
+            TOKEN_TIMEOUT_MS,
+          ),
+      }),
       "engine",
     );
     return;

@@ -309,42 +309,49 @@ describe("the web playback flow", () => {
   });
 });
 
-describe("AMDL 2.4's account tokens", () => {
-  test("come from the default account's session", async () => {
+describe("the tokens of AMDL's own engine", () => {
+  test("come from the default account's session, once AMDL renewed it", async () => {
     const root = await mkdtemp(path.join(tmpdir(), "engine-tokens-"));
-    const account = async (id: string, username: string, token: string) => {
-      const dir = path.join(root, "accounts", id);
+    // AMDL's state folder holds an `accounts` folder of its own.
+    const session = async (id: string, token: string) => {
+      const dir = path.join(root, "accounts", "accounts", id);
       await mkdir(dir, { recursive: true });
       await writeFile(
         path.join(dir, "session.json"),
-        JSON.stringify({
-          dsid: "1",
-          passwordToken: "p",
-          mediaUserToken: token,
-        }),
-      );
-      await writeFile(
-        path.join(dir, "identity.json"),
-        JSON.stringify({ username }),
+        JSON.stringify({ dsid: "1", mediaUserToken: token }),
       );
     };
-    await account("a", "one@example.com", "token-one");
-    await account("b", "Two@example.com", "token-two");
-    const listed = [
-      { name: "two@example.com", region: "jp" },
-      { name: "one@example.com", region: "us" },
-    ];
-    expect(await engineTokens(root, async () => listed)()).toEqual({
-      token: "token-two",
+    await session("a", "token-a");
+    await session("b", "token-b");
+    const asked: string[] = [];
+    const accounts = {
+      list: async () => [
+        { id: "../a", region: "us" },
+        { id: "b", region: "jp" },
+        { id: "a", region: "us" },
+      ],
+      refresh: async (id: string) => {
+        asked.push(id);
+        await session(id, `renewed-${id}`);
+      },
+    };
+    expect(await engineTokens(root, accounts)()).toEqual({
+      token: "renewed-b",
       region: "jp",
     });
+    expect(asked).toEqual(["b"]);
+    // A renewal that fails leaves the token there is.
+    const failing = {
+      ...accounts,
+      refresh: () => Promise.reject(new Error("offline")),
+    };
+    expect((await engineTokens(root, failing)())?.token).toBe("renewed-b");
     // Before AMDL lists its accounts, any signed-in one.
-    expect((await engineTokens(root, async () => [])())?.token).toMatch(
-      /^token-/,
+    const unlisted = { ...accounts, list: async () => [] };
+    expect((await engineTokens(root, unlisted)())?.token).toMatch(
+      /^(token|renewed)-/,
     );
-    expect(
-      await engineTokens(path.join(root, "none"), async () => listed)(),
-    ).toBeNull();
+    expect(await engineTokens(path.join(root, "none"), accounts)()).toBeNull();
     await rm(root, { recursive: true, force: true });
   });
 });
