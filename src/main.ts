@@ -32,6 +32,7 @@ import {
 } from "./amdl/download";
 import {
   AmdlError,
+  type AmdlLine,
   DEFAULT_DOWNLOAD_OPTIONS,
   type DownloadOptions,
   Engine,
@@ -125,8 +126,8 @@ interface Settings {
   catalogProxy: string | null;
   preview: "full" | "clip";
   mediaUserToken: string | null;
-  /** Runs AMDL 2.4, whose own engine replaces the local wrapper. */
-  amdlNext: boolean;
+  /** 2.7's own engine replaces the local wrapper. */
+  amdl: AmdlLine;
 }
 
 let settings: Settings = {
@@ -145,7 +146,7 @@ let settings: Settings = {
   catalogProxy: null,
   preview: "full",
   mediaUserToken: null,
-  amdlNext: false,
+  amdl: "2.3",
 };
 let dataDir = "";
 /** The loopback address of AMDL's own wrapper, once the engine runs it. */
@@ -331,7 +332,7 @@ function parseSettings(values: Record<string, unknown>): Settings {
       "socks5h:",
     ]),
     preview: previewChoice(values.preview),
-    amdlNext: amdlVersionChoice(values.amdl_version) === "2.4",
+    amdl: amdlVersionChoice(values.amdl_version),
     mediaUserToken:
       typeof values.media_user_token === "string" &&
       values.media_user_token.trim()
@@ -348,17 +349,21 @@ function noteServices(services: unknown) {
   syncTokens();
 }
 
-/** The AMDL line the plugin runs, and its data folder. */
+/**
+ * The release the plugin runs, and its data folder. 2.7 takes over the one
+ * 2.4 had, with its accounts: AMDL migrates the database and keeps a copy.
+ */
 const amdlLine = () =>
-  settings.amdlNext
+  settings.amdl === "2.7"
     ? { tag: NEXT_TAG, folder: "amdl-next" }
     : { tag: TESTED_TAG, folder: "amdl" };
 
-/** AMDL 2.4's own engine signs in and decrypts on this server. */
-const builtInEngine = () => settings.wrapper === "local" && settings.amdlNext;
+/** AMDL 2.7's own engine signs in and decrypts on this server. */
+const builtInEngine = () =>
+  settings.wrapper === "local" && settings.amdl === "2.7";
 
 /**
- * The wrapper in use: AMDL's own once the engine runs it (none with 2.4's
+ * The wrapper in use: AMDL's own once the engine runs it (none with 2.7's
  * own engine), else the setting, else the server's service.
  */
 function wrapperUrl(): string | null {
@@ -374,6 +379,7 @@ function hasWrapper(): boolean {
 
 function engineConfig(wrapper: string): EngineConfig {
   return {
+    line: settings.amdl,
     wrapperUrl: wrapper,
     wrapperToken: settings.wrapperToken,
     storefront: settings.storefront,
@@ -650,7 +656,7 @@ async function baseHealth(): Promise<Health> {
     ? pinnedVersion
     : (managed.executable()?.version ?? null);
   const suffix = version
-    ? ` · AMDL ${version}${settings.amdlNext ? " (experimental)" : ""}`
+    ? ` · AMDL ${version}${settings.amdl === "2.7" ? " (experimental)" : ""}`
     : "";
   if (!pinnedBinary) {
     if (!managed.supported && !managed.executable()) {
@@ -671,7 +677,7 @@ async function baseHealth(): Promise<Health> {
       message: `Search and previews only: set the remote wrapper address, or set Wrapper to On this server, to download${suffix}`,
     };
   }
-  if (settings.wrapper === "local" && !settings.amdlNext) {
+  if (settings.wrapper === "local" && settings.amdl === "2.3") {
     const problem = nativeWrapper.unavailable();
     if (problem) return { status: "degraded", message: problem + suffix };
     if (!nativeWrapper.tag) {
@@ -1081,7 +1087,7 @@ async function download(params: Record<string, unknown>, context: CallContext) {
           fallback: settings.codecFallback,
           maxSampleRate,
           maxBitDepth: settings.maxBitDepth,
-          amdl: settings.amdlNext ? "2.4" : "2.3",
+          amdl: settings.amdl,
         }),
         workDir,
         sourceUrl: url,
@@ -1160,7 +1166,7 @@ async function readyWrapper(
   }
   if (
     settings.wrapper === "local" &&
-    !settings.amdlNext &&
+    settings.amdl === "2.3" &&
     !nativeWrapper.tag
   ) {
     const problem = nativeWrapper.unavailable();

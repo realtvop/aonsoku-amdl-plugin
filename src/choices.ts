@@ -4,6 +4,7 @@
  * short values of 0.5 and earlier ("alac", "192000") still read the same.
  */
 import type { Quality } from "./amdl/download";
+import type { AmdlLine } from "./amdl/engine";
 
 const key = (value: unknown) =>
   String(value ?? "")
@@ -80,9 +81,12 @@ export function alacRepairChoice(value: unknown): "end_only" | "conceal" {
     : "end_only";
 }
 
-/** The AMDL line to run: 2.3 unless 2.4 is chosen. */
-export function amdlVersionChoice(value: unknown): "2.3" | "2.4" {
-  return key(value).startsWith("2.4") ? "2.4" : "2.3";
+/**
+ * The AMDL line to run: 2.3 unless 2.7 is chosen. "2.4 (experimental)", its
+ * choice up to 0.7, means 2.7 now.
+ */
+export function amdlVersionChoice(value: unknown): AmdlLine {
+  return /^2\.[47]/.test(key(value)) ? "2.7" : "2.3";
 }
 
 export function previewChoice(value: unknown): "full" | "clip" {

@@ -13,6 +13,12 @@ const START_TIMEOUT_MS = 60_000;
 const REQUEST_TIMEOUT_MS = 30_000;
 const STOP_GRACE_MS = 10_000;
 
+/**
+ * The AMDL minor versions this plugin runs: 2.3 with a wrapper, or 2.7,
+ * whose own engine signs in and decrypts.
+ */
+export type AmdlLine = "2.3" | "2.7";
+
 /** How AMDL writes files: everything in its config a download cannot override. */
 export interface DownloadOptions {
   /** Joins several credited artists in the artist tags; empty keeps Apple's own text. */
@@ -48,8 +54,10 @@ export const DEFAULT_DOWNLOAD_OPTIONS: DownloadOptions = {
 };
 
 export interface EngineConfig {
+  /** The AMDL the config is for; 2.3 when missing. */
+  line?: AmdlLine;
   /**
-   * The wrapper to use; ignored when `local` is set. Empty with AMDL 2.4's
+   * The wrapper to use; ignored when `local` is set. Empty with AMDL 2.7's
    * own engine, which signs in and decrypts itself.
    */
   wrapperUrl: string;
@@ -191,8 +199,8 @@ export class Engine {
   active = 0;
 
   /**
-   * `folder` keeps each AMDL line's database and accounts apart: AMDL 2.4
-   * migrates a database 2.3 may not open again.
+   * `folder` keeps each AMDL line's database and accounts apart: a newer
+   * AMDL migrates the database, and 2.3 cannot open it again.
    */
   configure(dataDir: string, folder = "amdl") {
     this.#root = path.join(dataDir, folder);
@@ -282,6 +290,9 @@ export class Engine {
           HOME: root,
           TZ: process.env.TZ ?? "UTC",
           NO_COLOR: "1",
+          // `engineTokens` reads the account files, so AMDL keeps them plain
+          // (0600), as it does by default outside its desktop app.
+          ...(config.line === "2.7" ? { AMDL_CREDENTIAL_STORAGE: "file" } : {}),
         },
       },
     );

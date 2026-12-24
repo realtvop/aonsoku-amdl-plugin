@@ -47,7 +47,8 @@ describe("select choices", () => {
     expect(alacRepairChoice("Remove clicks")).toBe("conceal");
     expect(alacRepairChoice("Keep bit-exact")).toBe("end_only");
     expect(previewChoice("30-second clip")).toBe("clip");
-    expect(amdlVersionChoice("2.4 (experimental)")).toBe("2.4");
+    expect(amdlVersionChoice("2.7 (experimental)")).toBe("2.7");
+    expect(amdlVersionChoice("2.4 (experimental)")).toBe("2.7");
     expect(amdlVersionChoice("2.3")).toBe("2.3");
     expect(amdlVersionChoice(undefined)).toBe("2.3");
     expect(previewChoice("Whole song")).toBe("full");

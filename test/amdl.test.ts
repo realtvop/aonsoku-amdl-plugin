@@ -80,6 +80,8 @@ describe("AMDL releases", () => {
     expect(targetTag("v2.4.0", "v2.3.0")).toBe("v2.3.0");
     expect(targetTag("v3.0.0", "v2.3.0")).toBe("v2.3.0");
     expect(targetTag("v2.3.0-rc.1", "v2.3.0")).toBe("v2.3.0");
+    expect(targetTag("v2.7.3", "v2.7.2")).toBe("v2.7.3");
+    expect(keepsInstalled("v2.4.0", "v2.7.2")).toBe(false);
     expect(keepsInstalled("v2.3.0", "v2.3.0")).toBe(true);
     expect(keepsInstalled("v2.3.2", "v2.3.0")).toBe(true);
     expect(keepsInstalled("v2.3.0", "v2.3.2")).toBe(false);
@@ -153,16 +155,23 @@ describe("download helpers", () => {
   });
 
   test("codecs follow the AMDL line in use", () => {
-    // 2.4 reads aac-lc as aac, once.
+    // 2.7 calls 2.3's aac-lc aac-classic.
     expect(
-      qualityOverrides({ quality: "alac", maxSampleRate: 1, amdl: "2.4" })
+      qualityOverrides({ quality: "alac", maxSampleRate: 1, amdl: "2.7" })
         .quality_priority,
-    ).toEqual(["alac", "aac"]);
+    ).toEqual(["alac", "aac", "aac-classic"]);
     const custom = { quality: "custom" as const, maxSampleRate: 1 };
     const codecs = ["xhe", "aac-lc", "alac"];
     expect(
-      qualityOverrides({ ...custom, codecs, amdl: "2.4" }).quality_priority,
-    ).toEqual(["xhe", "aac", "alac"]);
+      qualityOverrides({ ...custom, codecs, amdl: "2.7" }).quality_priority,
+    ).toEqual(["xhe", "aac-classic", "alac"]);
+    expect(
+      qualityOverrides({
+        ...custom,
+        codecs: ["aac-classic", "aac-lc"],
+        amdl: "2.3",
+      }).quality_priority,
+    ).toEqual(["aac-lc"]);
     // 2.3 has no HE-AAC: left out.
     expect(
       qualityOverrides({ ...custom, codecs, amdl: "2.3" }).quality_priority,

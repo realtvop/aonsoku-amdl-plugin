@@ -9,7 +9,7 @@
  * command line and wrapper within a major (2.4 dropped the local wrapper
  * the plugin starts), so a newer minor waits for a plugin update, and an
  * installed one outside the chosen line is replaced by its tested release.
- * The line is 2.3 unless the operator turns on the experimental 2.4.
+ * The line is 2.3 unless the operator turns on the experimental 2.7.
  */
 import {
   mkdir,
@@ -26,7 +26,7 @@ export const REPOSITORY = "AMDL-Web/apple-music-downloader";
 /** The release this plugin was tested with; later patches of it are taken. */
 export const TESTED_TAG = "v2.3.0";
 /** The experimental line: AMDL's own engine, no local wrapper to start. */
-export const NEXT_TAG = "v2.4.0";
+export const NEXT_TAG = "v2.7.2";
 const TAG = /^v(\d+)\.(\d+)\.(\d+)(?:-[0-9A-Za-z.-]+)?$/;
 const CHECK_INTERVAL_MS = 6 * 60 * 60_000;
 const RETRY_MS = 4 * 60_000;

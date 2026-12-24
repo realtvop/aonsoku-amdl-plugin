@@ -41,9 +41,9 @@ Aonsoku ──► Companion Server ──► this plugin ──┬─► Apple M
   stages them for review or imports them into Navidrome.
 - The AMDL binary is downloaded on first use from AMDL's GitHub releases,
   checked against the release's `SHA256SUMS`, and kept on AMDL 2.3, the
-  release this plugin was tested with (patches of it are taken). AMDL 2.4
-  replaced the local wrapper the plugin starts, so it runs only with the
-  experimental setting below; an AMDL 2.4 installed earlier without it is
+  release this plugin was tested with (patches of it are taken). Newer
+  AMDL has no local wrapper for the plugin to start, so it runs only with
+  the experimental setting below; one installed earlier without it is
   replaced by 2.3. To use your own build instead, set `AMDL_BIN` in the
   Companion's environment (see below).
 - Previews play the way music.apple.com does: Apple's web playback answers
@@ -98,22 +98,26 @@ accounts, which live in the plugin's data folder under `amdl/wrapper`.
 Nothing of Apple's ships with this plugin: the runtime comes from AMDL's
 releases only when you set **Wrapper** to `On this server`.
 
-### AMDL 2.4 (experimental)
+### AMDL 2.7 (experimental)
 
-AMDL 2.4 signs in to Apple Music and decrypts by itself, so it needs no
-local wrapper. Set **AMDL version** to `2.4 (experimental)` to try it:
+AMDL 2.7 signs in to Apple Music and decrypts by itself, so it needs no
+local wrapper. Set **AMDL version** to `2.7 (experimental)` to try it:
 
-- The plugin installs AMDL 2.4 instead of 2.3. It keeps 2.4's database and
+- The plugin installs AMDL 2.7 instead of 2.3. It keeps 2.7's database and
   accounts in `amdl-next` in its data folder, apart from 2.3's `amdl`, so
   turning it off goes back to 2.3 as it was. Sign in again (Sign in on this
   page) after turning it on.
+- It replaces the `2.4 (experimental)` of plugin 0.7, which now means 2.7
+  and keeps its accounts. AMDL migrates 2.4's database on the first start,
+  and leaves a copy next to it (`amdl.db.*.bak`), since 2.4 cannot open the
+  new one.
 - With **Wrapper** `On this server`, no wrapper is downloaded. AMDL keeps
   each account's media-user-token with the account, and whole-song
   previews, For You and stations read it from there, so they need no
   token in the settings.
-- With **Wrapper** `Remote`, AMDL 2.4 uses the wrapper-manager as before;
+- With **Wrapper** `Remote`, AMDL 2.7 uses the wrapper-manager as before;
   accounts signed in here are used first for their storefronts.
-- It runs wherever AMDL 2.4 has a build: macOS and Linux, amd64 and arm64.
+- It runs wherever AMDL 2.7 has a build: macOS and Linux, amd64 and arm64.
 
 ### A wrapper-manager
 
@@ -224,12 +228,12 @@ Set **Previews** to `clip` to never fetch whole songs.
 | Search region | The country search and links use, such as `us` or `jp`. |
 | Song names from region | Tags use this country's names and language. See [Tags from another region](#tags-from-another-region). |
 | Wrapper | `Remote` (a wrapper-manager you run) or `On this server` (AMDL's own, downloaded here). |
-| AMDL version | `2.3`, or `2.4 (experimental)`, which signs in itself instead of using a local wrapper. See [AMDL 2.4](#amdl-24-experimental). The version running shows in the plugin's status. |
+| AMDL version | `2.3`, or `2.7 (experimental)`, which signs in itself instead of using a local wrapper. See [AMDL 2.7](#amdl-27-experimental). The version running shows in the plugin's status. |
 | Remote wrapper address, key | The wrapper-manager and its gateway key. Empty address: the `apple-music-wrapper` service. |
 | Previews | `Whole song` (falling back to the clip) or `30-second clip`. |
 | Media user token | For whole-song previews; empty asks a wrapper-manager v2. |
 | Download quality | `Lossless`, `Dolby Atmos`, `AAC` (each falling back to the next) or `Custom`. |
-| Custom codec order | With `Custom`: any of `alac`, `ec3`, `ac3`, `aac`, `aac-binaural`, `aac-downmix`, in order; also `aac-lc` on AMDL 2.3 and `he`, `xhe`, `he-binaural`, `he-downmix` on 2.4 (codecs the running AMDL lacks are left out). |
+| Custom codec order | With `Custom`: any of `alac`, `ec3`, `ac3`, `aac`, `aac-binaural`, `aac-downmix`, `aac-classic` (the AAC of older releases; AMDL 2.3 calls it `aac-lc`), in order; also `he`, `xhe`, `he-binaural`, `he-downmix` on AMDL 2.7 (codecs the running AMDL lacks are left out). |
 | Fall back to the next codec | Off: a song Apple lacks in the first codec is skipped. |
 | Max sample rate, Max bit depth | Lossless limits. |
 | Lyrics, Lyrics extras | Synced lyrics by line or word; translation and romanization lines. |
@@ -273,7 +277,7 @@ lyrics and their translation still come from the account.
 - **Sign in**: signs an Apple Music account in, with its two-step code.
 - **Sign out**: signs an account out of the wrapper (by its Apple ID, as
   Check wrapper lists it) and deletes its data there.
-- **Update AMDL**: installs the newest AMDL 2.3 release (2.4 with the
+- **Update AMDL**: installs the newest AMDL 2.3 release (2.7 with the
   experimental setting) now, instead of
   waiting for the plugin's own check every six hours. It waits for running
   downloads to end.
@@ -281,8 +285,8 @@ lyrics and their translation still come from the account.
 ### Using your own AMDL
 
 Set `AMDL_BIN=/path/to/amdl` in the Companion's environment. The plugin
-then runs that binary and never downloads one. It needs AMDL 2.3, or 2.4
-with **AMDL version** `2.4 (experimental)` (2.4 no longer takes the local
+then runs that binary and never downloads one. It needs AMDL 2.3, or 2.7
+with **AMDL version** `2.7 (experimental)` (2.7 no longer takes the local
 wrapper's `--wrapper-dir`).
 
 Likewise, `AMHELPER_BIN=/path/to/amhelper` runs your own amhelper, such as

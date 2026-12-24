@@ -16,7 +16,7 @@ import {
 } from "node:fs/promises";
 import path from "node:path";
 import { PluginError } from "../protocol";
-import { AmdlError, type Engine } from "./engine";
+import { AmdlError, type AmdlLine, type Engine } from "./engine";
 
 const POLL_MS = 1_000;
 const FIND_JOB_TIMEOUT_MS = 60_000;
@@ -38,12 +38,13 @@ const CODECS_2_3 = new Set([
   "aac-lc",
 ]);
 
-/** AMDL 2.4's: `aac-lc` became `aac`, and the HE-AAC kinds are new. */
-const CODECS_2_4 = new Set([
+/** AMDL 2.7's: `aac-lc` became `aac-classic`, and the HE-AAC kinds are new. */
+const CODECS_2_7 = new Set([
   "alac",
   "ec3",
   "ac3",
   "aac",
+  "aac-classic",
   "aac-binaural",
   "aac-downmix",
   "he",
@@ -53,7 +54,18 @@ const CODECS_2_4 = new Set([
 ]);
 
 /** Every codec either line takes, for the Custom codec order setting. */
-export const CODECS = new Set([...CODECS_2_3, ...CODECS_2_4]);
+export const CODECS = new Set([...CODECS_2_3, ...CODECS_2_7]);
+
+/**
+ * The AAC of releases without an Enhanced HLS one, by each line's name.
+ * AMDL 2.7 never falls back to it from `aac` by itself, so the presets end
+ * with it.
+ */
+const CLASSIC_AAC: Record<AmdlLine, string> = {
+  "2.3": "aac-lc",
+  "2.7": "aac-classic",
+};
+const CLASSIC_NAMES = new Set(Object.values(CLASSIC_AAC));
 
 const PRESETS: Record<Exclude<Quality, "custom">, string[]> = {
   alac: ["alac", "aac", "aac-lc"],
@@ -79,8 +91,8 @@ export interface Overrides {
 
 export interface QualityChoice {
   quality: Quality;
-  /** The AMDL line the download runs on; 2.3 unless the 2.4 one is on. */
-  amdl?: "2.3" | "2.4";
+  /** The AMDL line the download runs on; 2.3 when missing. */
+  amdl?: AmdlLine;
   /** The order for `custom`; empty falls back to Lossless's. */
   codecs?: string[];
   /** Whether a codec Apple lacks falls back to the next one. */
@@ -91,14 +103,13 @@ export interface QualityChoice {
 
 /** AMDL's quality overrides for one download. */
 export function qualityOverrides(choice: QualityChoice): Overrides {
-  const known = choice.amdl === "2.4" ? CODECS_2_4 : CODECS_2_3;
-  // Codecs this line lacks are left out; 2.4 reads `aac-lc` as `aac`.
+  const line = choice.amdl ?? "2.3";
+  const known = line === "2.7" ? CODECS_2_7 : CODECS_2_3;
+  // Codecs this line lacks are left out; either name of the classic AAC works.
   const usable = (codecs: string[]) => [
     ...new Set(
       codecs
-        .map((codec) =>
-          choice.amdl === "2.4" && codec === "aac-lc" ? "aac" : codec,
-        )
+        .map((codec) => (CLASSIC_NAMES.has(codec) ? CLASSIC_AAC[line] : codec))
         .filter((codec) => known.has(codec)),
     ),
   ];
