@@ -183,8 +183,6 @@ account downloads from its own storefront.
 With a Companion that has Explore (P1), the plugin fills Discovery's
 landing page and its pages:
 
-- **Charts**: the storefront's top songs, albums and playlists, each with
-  See all.
 - **For You**: your Apple Music recommendations. They need the account's
   `media-user-token` (the setting, or a wrapper-manager v2 or local wrapper
   that hands it out, as for whole-song previews); without one the section

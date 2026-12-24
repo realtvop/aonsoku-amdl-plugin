@@ -17,7 +17,7 @@
     "instantPreview": true,
     "download": true,
     "lookup": ["album", "artist", "playlist"],
-    "feeds": ["for-you", "charts"],
+    "feeds": ["for-you"],
     "stations": true
   },
   "requiresServices": [],

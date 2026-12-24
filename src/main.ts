@@ -41,11 +41,7 @@ import {
 import { NativeWrapper } from "./amdl/wrapper";
 import {
   artistPage,
-  CHART_TYPES,
-  chartPage,
-  chartSections,
   listPage,
-  parseChartCursor,
   recommendationSections,
   recommendedStations,
   type Seen,
@@ -818,37 +814,6 @@ async function feed(params: Record<string, unknown>, context: CallContext) {
     typeof params.cursor === "string" && params.cursor ? params.cursor : null;
   const storefront = settings.storefront;
   switch (params.feed) {
-    case "charts": {
-      if (!cursor) {
-        const charts = await catalog.charts(
-          storefront,
-          CHART_TYPES,
-          limit,
-          0,
-          context.signal,
-        );
-        return {
-          sections: chartSections(charts, storefront, seenItem),
-          nextCursor: null,
-        };
-      }
-      const at = parseChartCursor(cursor);
-      if (!at) throw new PluginError("INVALID_INPUT", "Not a chart cursor");
-      const charts = await catalog.charts(
-        storefront,
-        [at.type],
-        limit,
-        at.offset,
-        context.signal,
-      );
-      return chartPage(
-        at.type,
-        at.offset,
-        charts[at.type],
-        storefront,
-        seenItem,
-      );
-    }
     case "for-you": {
       // Without a token For You is not there; a failure is an error, so the
       // server shows it and keeps no empty For You.

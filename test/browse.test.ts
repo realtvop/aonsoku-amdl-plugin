@@ -1,10 +1,7 @@
-import { describe, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import {
   artistPage,
-  chartPage,
-  chartSections,
   listPage,
-  parseChartCursor,
   recommendationSections,
   recommendedStations,
 } from "../src/apple/browse";
@@ -31,41 +28,6 @@ const album = (id: string, artistId?: string): Resource => ({
         },
       }
     : {}),
-});
-
-describe("charts", () => {
-  test("cursors are type and offset", () => {
-    expect(parseChartCursor("songs:50")).toEqual({ type: "songs", offset: 50 });
-    expect(parseChartCursor("songs:-1")).toBeNull();
-    expect(parseChartCursor("videos:0")).toBeNull();
-    expect(parseChartCursor(null)).toBeNull();
-  });
-
-  test("Explore shows each chart with its See all; pages go on", () => {
-    const sections = chartSections(
-      {
-        songs: { name: "Top Songs: US", data: [song("1"), song("2")] },
-        albums: { data: [album("10")] },
-        playlists: { data: [] },
-      },
-      "us",
-    );
-    expect(sections.map((s) => [s.id, s.title, s.layout, s.more])).toEqual([
-      ["songs", "Top Songs: US", "chart", "songs:0"],
-      ["albums", "Top Albums", "shelf", "albums:0"],
-    ]);
-    const page = chartPage(
-      "songs",
-      50,
-      { data: [song("3"), song("4")], next: "/v1/…" },
-      "us",
-    );
-    expect(page.nextCursor).toBe("songs:52");
-    expect(page.sections[0]?.more).toBeNull();
-    expect(chartPage("songs", 52, { data: [song("5")] }, "us").nextCursor).toBe(
-      null,
-    );
-  });
 });
 
 const station = (id: string): Resource => ({

@@ -1,8 +1,8 @@
 /**
  * Apple Music's catalog (amp-api.music.apple.com) with the web player's
  * token: search, single songs, albums, playlists and artists for pages,
- * previews, artwork and resolving song links, charts, and (with the
- * listener's media-user-token) their recommendations.
+ * previews, artwork and resolving song links, and (with the listener's
+ * media-user-token) their recommendations.
  */
 import { PluginError } from "../protocol";
 import { type CatalogKind, type ExternalId, formatExternalId } from "./links";
@@ -60,15 +60,9 @@ export interface View extends ResourceList {
   attributes?: { title?: string };
 }
 
-/** One chart of `/charts`. */
-export interface Chart extends ResourceList {
-  name?: string;
-  chart?: string;
-}
-
 export interface Body {
   data?: Resource[];
-  results?: Record<string, ResourceList | Chart[] | undefined>;
+  results?: Record<string, ResourceList | undefined>;
   next?: string;
   errors?: { title?: string; detail?: string }[];
 }
@@ -386,31 +380,6 @@ export class Catalog {
       tracks.next = next.next;
     }
     return found;
-  }
-
-  /** The storefront's charts of the given types, from `offset`. */
-  async charts(
-    storefront: string,
-    types: readonly string[],
-    limit: number,
-    offset: number,
-    signal?: AbortSignal,
-  ): Promise<Record<string, Chart | undefined>> {
-    const body = await this.#get(
-      `/v1/catalog/${storefront}/charts`,
-      {
-        types: types.join(","),
-        limit: String(Math.max(1, Math.min(50, limit))),
-        ...(offset > 0 ? { offset: String(offset) } : {}),
-      },
-      signal,
-    );
-    const charts: Record<string, Chart | undefined> = {};
-    for (const type of types) {
-      const found = body.results?.[type];
-      charts[type] = Array.isArray(found) ? found[0] : undefined;
-    }
-    return charts;
   }
 
   /** The listener's own station ("Personal Station"), when they have one. */

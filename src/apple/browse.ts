@@ -4,7 +4,6 @@
  */
 import {
   ARTIST_VIEWS,
-  type Chart,
   type Resource,
   type SearchItem,
   toSearchItem,
@@ -35,21 +34,6 @@ export interface PageAnswer {
 /** Called for every resource a feed or page lists, to cache it. */
 export type Seen = (item: SearchItem, resource: Resource) => void;
 
-export const CHART_TYPES = ["songs", "albums", "playlists"] as const;
-export type ChartType = (typeof CHART_TYPES)[number];
-
-const CHART_LAYOUTS: Record<ChartType, Layout> = {
-  songs: "chart",
-  albums: "shelf",
-  playlists: "shelf",
-};
-
-const CHART_TITLES: Record<ChartType, string> = {
-  songs: "Top Songs",
-  albums: "Top Albums",
-  playlists: "Top Playlists",
-};
-
 export function itemsOf(
   resources: readonly Resource[] | undefined,
   storefront: string,
@@ -61,74 +45,6 @@ export function itemsOf(
     seen?.(item, resource);
     return [item];
   });
-}
-
-/** `<type>:<offset>`, the cursor of a chart's See all pages. */
-export function parseChartCursor(
-  cursor: string | null,
-): { type: ChartType; offset: number } | null {
-  const [type, offset, ...extra] = (cursor ?? "").split(":");
-  const at = Number(offset);
-  if (
-    extra.length > 0 ||
-    !CHART_TYPES.includes(type as ChartType) ||
-    !Number.isInteger(at) ||
-    at < 0
-  ) {
-    return null;
-  }
-  return { type: type as ChartType, offset: at };
-}
-
-/** Explore's chart sections, each with its See all. */
-export function chartSections(
-  charts: Record<string, Chart | undefined>,
-  storefront: string,
-  seen?: Seen,
-): Section[] {
-  return CHART_TYPES.flatMap((type) => {
-    const chart = charts[type];
-    const items = itemsOf(chart?.data, storefront, seen);
-    if (items.length === 0) return [];
-    return [
-      {
-        id: type,
-        title: chart?.name || CHART_TITLES[type],
-        subtitle: null,
-        layout: CHART_LAYOUTS[type],
-        items,
-        more: `${type}:0`,
-      },
-    ];
-  });
-}
-
-/** One page of a chart's See all. */
-export function chartPage(
-  type: ChartType,
-  offset: number,
-  chart: Chart | undefined,
-  storefront: string,
-  seen?: Seen,
-): FeedAnswer {
-  const items = itemsOf(chart?.data, storefront, seen);
-  return {
-    sections: [
-      {
-        id: type,
-        title: chart?.name || CHART_TITLES[type],
-        subtitle: null,
-        // A See all page is a long list; numbers keep the chart's order.
-        layout: type === "songs" ? "chart" : "grid",
-        items,
-        more: null,
-      },
-    ],
-    nextCursor:
-      chart?.next && items.length > 0
-        ? `${type}:${offset + (chart.data?.length ?? 0)}`
-        : null,
-  };
 }
 
 /**
