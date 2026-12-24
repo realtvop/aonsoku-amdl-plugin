@@ -245,3 +245,9 @@ only its commit memory.
 - Whole-song previews rely on amcore-go's embedded Widevine L3 device and Apple's web playback endpoints, either of
   which Apple can revoke or change. They degrade to the 30-second clip, and health names the reason. amhelper is built
   by this plugin's release CI from a pinned amcore-go tag and commit, since amcore-go publishes no binaries.
+- The experimental AMDL 2.7 (`AmdlLine`) differs from 2.3 in what the plugin has to do: its own engine replaces the
+  local wrapper; account tokens are read from `amdl-next/accounts/accounts/<id>/session.json`, after
+  `GET /accounts/{id}/media-user-token` has AMDL renew them (it never returns one); the separator between artists is
+  a processing rule (`PUT /rules/{id}`), since 2.7 imports `artist_separator` only once; `aac-classic` is 2.3's
+  `aac-lc`; and albums bring their music videos, which the plugin asks for in `sd`, cancels once the songs are done
+  and leaves out. AMDL migrates its database forward only, so each line keeps its own folder.
