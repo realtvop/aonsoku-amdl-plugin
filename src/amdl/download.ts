@@ -93,8 +93,9 @@ export interface Overrides {
   codec_alternative: boolean;
   alac_max_sample_rate: number;
   alac_max_bit_depth: number;
-  /** AMDL 2.7 only: 2.3 refuses keys it does not know. */
+  /** These two are AMDL 2.7's: 2.3 refuses keys it does not know. */
   music_video_quality?: string;
+  lossless_format?: "alac" | "flac";
 }
 
 export interface QualityChoice {
@@ -107,6 +108,8 @@ export interface QualityChoice {
   fallback?: boolean;
   maxSampleRate: number;
   maxBitDepth?: number;
+  /** Saves lossless songs as FLAC, which only 2.7 can. */
+  flac?: boolean;
 }
 
 /** AMDL's quality overrides for one download. */
@@ -132,7 +135,12 @@ export function qualityOverrides(choice: QualityChoice): Overrides {
     alac_max_bit_depth: choice.maxBitDepth ?? 24,
     // 2.7 downloads the music videos of an album or playlist too, with no
     // setting against it. They are thrown away, so the smallest will do.
-    ...(line === "2.7" ? { music_video_quality: "sd" } : {}),
+    ...(line === "2.7"
+      ? {
+          music_video_quality: "sd",
+          lossless_format: choice.flac ? "flac" : "alac",
+        }
+      : {}),
   };
 }
 

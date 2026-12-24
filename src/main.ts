@@ -72,6 +72,7 @@ import {
   bitDepthChoice,
   coverFormatChoice,
   coverSizeChoice,
+  flacChoice,
   lyricsChoice,
   lyricsExtrasChoice,
   previewChoice,
@@ -119,6 +120,8 @@ interface Settings {
   codecFallback: boolean;
   maxSampleRate: number;
   maxBitDepth: number;
+  /** Lossless songs as FLAC; AMDL 2.3 cannot and saves ALAC. */
+  flac: boolean;
   lyrics: "line" | "word" | "none";
   /** Where tags come from; null keeps the download link's storefront. */
   metadataStorefront: string | null;
@@ -140,6 +143,7 @@ let settings: Settings = {
   codecFallback: true,
   maxSampleRate: 192000,
   maxBitDepth: 24,
+  flac: false,
   lyrics: "line",
   metadataStorefront: null,
   download: DEFAULT_DOWNLOAD_OPTIONS,
@@ -320,6 +324,7 @@ function parseSettings(values: Record<string, unknown>): Settings {
     codecFallback: flag(values.codec_fallback, true),
     maxSampleRate: sampleRateChoice(values.max_sample_rate) ?? 192000,
     maxBitDepth: bitDepthChoice(values.max_bit_depth),
+    flac: flacChoice(values.lossless_format),
     lyrics: lyricsChoice(values.lyrics),
     metadataStorefront: text(values.metadata_storefront)
       ? normalizeStorefront(values.metadata_storefront, "") || null
@@ -1074,6 +1079,12 @@ async function download(params: Record<string, unknown>, context: CallContext) {
   if (!pinnedBinary && !managed.executable()) {
     context.log("stdout", "Installing AMDL, the download engine…");
   }
+  if (settings.flac && settings.amdl === "2.3") {
+    context.log(
+      "stderr",
+      "FLAC needs AMDL version 2.7; lossless songs are saved as ALAC",
+    );
+  }
   engine.active++;
   try {
     await startEngine(context.signal);
@@ -1087,6 +1098,7 @@ async function download(params: Record<string, unknown>, context: CallContext) {
           fallback: settings.codecFallback,
           maxSampleRate,
           maxBitDepth: settings.maxBitDepth,
+          flac: settings.flac,
           amdl: settings.amdl,
         }),
         workDir,

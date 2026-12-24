@@ -160,10 +160,18 @@ describe("download helpers", () => {
       qualityOverrides({ quality: "alac", maxSampleRate: 1, amdl: "2.7" })
         .quality_priority,
     ).toEqual(["alac", "aac", "aac-classic"]);
-    // Only 2.7 knows music videos; 2.3 refuses the key.
-    expect(
-      qualityOverrides({ quality: "alac", maxSampleRate: 1, amdl: "2.7" }),
-    ).toHaveProperty("music_video_quality", "sd");
+    // Only 2.7 knows music videos and FLAC; 2.3 refuses the keys.
+    const flac = { quality: "alac" as const, maxSampleRate: 1, flac: true };
+    expect(qualityOverrides({ ...flac, amdl: "2.7" })).toMatchObject({
+      music_video_quality: "sd",
+      lossless_format: "flac",
+    });
+    expect(Object.keys(qualityOverrides({ ...flac, amdl: "2.3" }))).toEqual([
+      "quality_priority",
+      "codec_alternative",
+      "alac_max_sample_rate",
+      "alac_max_bit_depth",
+    ]);
     const custom = { quality: "custom" as const, maxSampleRate: 1 };
     const codecs = ["xhe", "aac-lc", "alac"];
     expect(

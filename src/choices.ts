@@ -61,6 +61,11 @@ export function lyricsExtrasChoice(
   ];
 }
 
+/** "FLAC" saves lossless songs as FLAC; anything else as Apple's ALAC. */
+export function flacChoice(value: unknown): boolean {
+  return key(value).startsWith("flac");
+}
+
 const COVER_SIZES = new Set([5000, 3000, 1400, 600]);
 
 /** "3000 px" or "3000x3000" as AMDL's "3000x3000", or null. */

@@ -239,6 +239,7 @@ Set **Previews** to `clip` to never fetch whole songs.
 | Custom codec order | With `Custom`: any of `alac`, `ec3`, `ac3`, `aac`, `aac-binaural`, `aac-downmix`, `aac-classic` (the AAC of older releases; AMDL 2.3 calls it `aac-lc`), in order; also `he`, `xhe`, `he-binaural`, `he-downmix` on AMDL 2.7 (codecs the running AMDL lacks are left out). |
 | Fall back to the next codec | Off: a song Apple lacks in the first codec is skipped. |
 | Max sample rate, Max bit depth | Lossless limits. |
+| Lossless files | `ALAC (.m4a)`, as Apple serves them, or `FLAC (.flac)`, converted without loss. FLAC needs AMDL 2.7; on 2.3 files stay ALAC and the run's log says so. AAC and Dolby files are always `.m4a`. A picture in a FLAC file is at most 16 MiB, so prefer JPG covers. |
 | Lyrics, Lyrics extras | Synced lyrics by line or word; translation and romanization lines. |
 | Cover size, Cover format, Embed cover | The embedded artwork. |
 | Separator between artists | Joins several credited artists in the tags, such as `; `. |

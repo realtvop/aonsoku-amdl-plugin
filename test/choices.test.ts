@@ -6,6 +6,7 @@ import {
   bitDepthChoice,
   coverFormatChoice,
   coverSizeChoice,
+  flacChoice,
   lyricsChoice,
   lyricsExtrasChoice,
   previewChoice,
@@ -26,6 +27,9 @@ describe("select choices", () => {
     expect(sampleRateChoice("50 kHz")).toBeNull();
     expect(bitDepthChoice("16-bit")).toBe(16);
     expect(bitDepthChoice("24")).toBe(24);
+    expect(flacChoice("FLAC (.flac)")).toBe(true);
+    expect(flacChoice("ALAC (.m4a)")).toBe(false);
+    expect(flacChoice(undefined)).toBe(false);
     expect(lyricsChoice("Synced by word")).toBe("word");
     expect(lyricsChoice("word")).toBe("word");
     expect(lyricsChoice("None")).toBe("none");

@@ -118,6 +118,14 @@
       "default": "24-bit"
     },
     {
+      "key": "lossless_format",
+      "type": "select",
+      "label": "Lossless files",
+      "description": "FLAC needs AMDL version 2.7.",
+      "options": ["ALAC (.m4a)", "FLAC (.flac)"],
+      "default": "ALAC (.m4a)"
+    },
+    {
       "key": "lyrics",
       "type": "select",
       "label": "Lyrics",
