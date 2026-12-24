@@ -197,7 +197,13 @@ export function listPage(
   );
   const album = item.type === "album";
   return {
-    item: { ...item, trackCount: item.trackCount ?? tracks.length },
+    item: {
+      ...item,
+      // The server tells by the count that no song is missing.
+      trackCount:
+        item.trackCount ??
+        (resource.relationships?.tracks?.next ? null : tracks.length),
+    },
     sections: [
       {
         id: "tracks",
