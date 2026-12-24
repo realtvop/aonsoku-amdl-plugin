@@ -191,7 +191,8 @@ landing page and its pages:
   the error and loads For You again next time instead of hiding it.
 - **Album, playlist and artist pages**: an album's or playlist's tracks to
   preview and download, and an artist's top songs, albums, singles and
-  similar artists.
+  similar artists. Songs, also those from search, For You and stations,
+  link to their artist's and album's page (Go to artist, Go to album).
 
 Apple's public API has no New Releases list, so the plugin leaves that
 section to other plugins.

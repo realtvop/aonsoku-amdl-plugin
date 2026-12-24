@@ -4,6 +4,7 @@
  * the names change: an item keeps its external id and link, so it still
  * plays and downloads from the storefront that listed it.
  */
+import { mapSectionItems } from "./browse";
 import type { SearchItem } from "./catalog";
 import { type CatalogKind, parseAppleMusicUrl, parseExternalId } from "./links";
 
@@ -111,18 +112,9 @@ export class LocalNames {
     sections: T[],
     signal: AbortSignal,
   ): Promise<T[]> {
-    const items = await this.apply(
-      storefront,
-      sections.flatMap((section) => section.items),
-      signal,
+    return mapSectionItems(sections, (items) =>
+      this.apply(storefront, items, signal),
     );
-    let start = 0;
-    return sections.map((section) => {
-      const end = start + section.items.length;
-      const own = items.slice(start, end);
-      start = end;
-      return { ...section, items: own };
-    });
   }
 
   #remember(key: string, value: Names | null) {

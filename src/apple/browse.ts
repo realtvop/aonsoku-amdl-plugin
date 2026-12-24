@@ -47,6 +47,21 @@ export function itemsOf(
   });
 }
 
+/** The sections with their items changed, all of them in one call. */
+export async function mapSectionItems<T extends { items: SearchItem[] }>(
+  sections: T[],
+  change: (items: SearchItem[]) => Promise<SearchItem[]>,
+): Promise<T[]> {
+  const items = await change(sections.flatMap((section) => section.items));
+  let start = 0;
+  return sections.map((section) => {
+    const end = start + section.items.length;
+    const own = items.slice(start, end);
+    start = end;
+    return { ...section, items: own };
+  });
+}
+
 /**
  * For You: one shelf per recommendation, stations left out: they play from
  * the Stations shelf (`recommendedStations`).

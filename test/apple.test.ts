@@ -112,6 +112,7 @@ describe("catalog mapping", () => {
       qualityHint: "Hi-Res Lossless",
       supportsInstantPreview: true,
       artistId: null,
+      albumId: "us:album:617154241",
       releaseDate: null,
       trackCount: null,
       trackNumber: null,

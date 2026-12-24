@@ -5,7 +5,12 @@
  * media-user-token) their recommendations.
  */
 import { PluginError } from "../protocol";
-import { type CatalogKind, type ExternalId, formatExternalId } from "./links";
+import {
+  type CatalogKind,
+  type ExternalId,
+  formatExternalId,
+  parseAppleMusicUrl,
+} from "./links";
 import type { NamedKind, Names } from "./names";
 import { USER_AGENT, WEB_PLAYER, type WebToken } from "./token";
 
@@ -80,7 +85,10 @@ export interface SearchItem {
   sourceUrl: string | null;
   qualityHint: string | null;
   supportsInstantPreview: boolean;
+  /** The first credited artist's page. */
   artistId: string | null;
+  /** The page of a song's album. */
+  albumId: string | null;
   releaseDate: string | null;
   trackCount: number | null;
   trackNumber: number | null;
@@ -122,6 +130,15 @@ export const ARTIST_VIEWS = [
   "appears-on-albums",
   "similar-artists",
 ] as const;
+
+/**
+ * Has listed songs and albums come with the ids of their artists, which
+ * Apple leaves out otherwise; `include` would send whole artists.
+ */
+const WITH_ARTIST_IDS = {
+  "relate[songs]": "artists",
+  "relate[albums]": "artists",
+};
 
 /** The most ids Apple takes in one request for names. */
 const NAME_BATCH: Record<NamedKind, number> = {
@@ -182,6 +199,13 @@ function plainText(value: string | undefined): string | null {
   return text || null;
 }
 
+/** The album of a song, which its link names even when a list does not. */
+function albumOf(song: Resource): string | null {
+  const link = parseAppleMusicUrl(song.attributes?.url ?? "");
+  if (link?.kind === "album") return link.id;
+  return song.relationships?.albums?.data?.[0]?.id ?? null;
+}
+
 /** A catalog resource as a search item, or null for other types. */
 export function toSearchItem(
   resource: Resource,
@@ -192,6 +216,7 @@ export function toSearchItem(
   if (!kind || !attributes?.name) return null;
   const preview = attributes.previews?.[0]?.url;
   const artist = resource.relationships?.artists?.data?.[0];
+  const albumId = kind === "song" ? albumOf(resource) : null;
   return {
     externalId: formatExternalId({ storefront, kind, id: resource.id }),
     type: ITEM_TYPES[kind],
@@ -214,6 +239,9 @@ export function toSearchItem(
       artist && kind !== "artist" && kind !== "station"
         ? formatExternalId({ storefront, kind: "artist", id: artist.id })
         : null,
+    albumId: albumId
+      ? formatExternalId({ storefront, kind: "album", id: albumId })
+      : null,
     releaseDate: attributes.releaseDate ?? null,
     trackCount: attributes.trackCount ?? null,
     trackNumber: kind === "song" ? (attributes.trackNumber ?? null) : null,
@@ -310,6 +338,7 @@ export class Catalog {
         term,
         types: group,
         limit: String(Math.max(1, Math.min(25, limit))),
+        ...WITH_ARTIST_IDS,
       },
       signal,
     );
@@ -325,7 +354,10 @@ export class Catalog {
   async resource(id: ExternalId, signal?: AbortSignal): Promise<Resource> {
     const body = await this.#get(
       `/v1/catalog/${id.storefront}/${RESOURCE_TYPES[id.kind]}/${encodeURIComponent(id.id)}`,
-      id.kind === "song" ? { include: "albums" } : {},
+      {
+        ...(id.kind === "song" ? { include: "albums" } : {}),
+        ...WITH_ARTIST_IDS,
+      },
       signal,
     );
     const found = body.data?.[0];
@@ -413,6 +445,42 @@ export class Catalog {
   }
 
   /**
+   * The first artist's id of songs or albums, by id, with the anonymous web
+   * token: the listener's own lists come without them. Ids the storefront
+   * lacks are left out.
+   */
+  async artistIds(
+    storefront: string,
+    kind: "song" | "album",
+    ids: string[],
+    signal?: AbortSignal,
+  ): Promise<Map<string, string>> {
+    const type = RESOURCE_TYPES[kind];
+    const found = new Map<string, string>();
+    for (let start = 0; start < ids.length; start += NAME_BATCH[kind]) {
+      try {
+        const body = await this.#get(
+          `/v1/catalog/${storefront}/${type}`,
+          {
+            ids: ids.slice(start, start + NAME_BATCH[kind]).join(","),
+            [`fields[${type}]`]: "name",
+            ...WITH_ARTIST_IDS,
+          },
+          signal,
+        );
+        for (const { id, relationships } of body.data ?? []) {
+          const artist = relationships?.artists?.data?.[0]?.id;
+          if (artist) found.set(id, artist);
+        }
+      } catch (error) {
+        if (!(error instanceof PluginError && error.code === "NOT_FOUND"))
+          throw error;
+      }
+    }
+    return found;
+  }
+
+  /**
    * An album or playlist with its tracks (all of them, up to 500), or an
    * artist with its views. Albums and playlists come with their artists.
    */
@@ -423,7 +491,7 @@ export class Catalog {
         : { include: "tracks,artists" };
     const body = await this.#get(
       `/v1/catalog/${id.storefront}/${RESOURCE_TYPES[id.kind]}/${encodeURIComponent(id.id)}`,
-      query,
+      { ...query, ...WITH_ARTIST_IDS },
       signal,
     );
     const found = body.data?.[0];
@@ -431,7 +499,7 @@ export class Catalog {
       throw new PluginError("NOT_FOUND", "Apple Music doesn't have this");
     const tracks = found.relationships?.tracks;
     while (tracks?.next && (tracks.data?.length ?? 0) < MAX_LIST) {
-      const next = await this.#get(tracks.next, {}, signal);
+      const next = await this.#get(tracks.next, WITH_ARTIST_IDS, signal);
       tracks.data = [...(tracks.data ?? []), ...(next.data ?? [])];
       tracks.next = next.next;
     }

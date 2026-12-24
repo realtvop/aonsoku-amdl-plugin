@@ -39,9 +39,11 @@ import {
   type EngineConfig,
 } from "./amdl/engine";
 import { NativeWrapper } from "./amdl/wrapper";
+import { linkArtists } from "./apple/artists";
 import {
   artistPage,
   listPage,
+  mapSectionItems,
   recommendationSections,
   recommendedStations,
   type Seen,
@@ -245,6 +247,16 @@ const localNames = new LocalNames((storefront, kind, ids, signal) =>
 /** The items with the names of Song names from region, when it is set. */
 function localize(items: SearchItem[], signal: AbortSignal) {
   return localNames.apply(settings.metadataStorefront, items, signal);
+}
+
+/** The items with links to their artists, for the listener's own lists. */
+function withArtists(items: SearchItem[], signal: AbortSignal) {
+  return linkArtists(
+    items,
+    (storefront, kind, ids, timeout) =>
+      catalog.artistIds(storefront, kind, ids, timeout),
+    signal,
+  );
 }
 
 /** Resources seen in search results, for previews and artwork. */
@@ -843,10 +855,8 @@ async function feed(params: Record<string, unknown>, context: CallContext) {
           )
         : [];
       return {
-        sections: await localNames.applySections(
-          settings.metadataStorefront,
-          sections,
-          context.signal,
+        sections: await mapSectionItems(sections, async (items) =>
+          localize(await withArtists(items, context.signal), context.signal),
         ),
         nextCursor: null,
       };
@@ -948,8 +958,12 @@ async function stationNext(
       "Apple Music stations need the account's media-user-token",
     );
   }
+  const tracks = await withArtists(
+    songItems(songs, id.storefront),
+    context.signal,
+  );
   return {
-    tracks: await localize(songItems(songs, id.storefront), context.signal),
+    tracks: await localize(tracks, context.signal),
     session: null,
   };
 }
