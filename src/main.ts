@@ -60,6 +60,7 @@ import {
   parseAppleMusicUrl,
   parseExternalId,
 } from "./apple/links";
+import { LocalNames } from "./apple/names";
 import { songIdOf, songTags } from "./apple/tags";
 import { WebToken } from "./apple/token";
 import {
@@ -119,7 +120,7 @@ interface Settings {
   /** Lossless songs as FLAC; AMDL 2.3 cannot and saves ALAC. */
   flac: boolean;
   lyrics: "line" | "word" | "none";
-  /** Where tags come from; null keeps the download link's storefront. */
+  /** Where names and tags come from; null keeps each item's storefront. */
   metadataStorefront: string | null;
   download: DownloadOptions;
   catalogProxy: string | null;
@@ -235,6 +236,16 @@ function catalogFetch(): typeof fetch {
 
 let token = new WebToken(fetch);
 let catalog = new Catalog({ token, fetcher: fetch });
+
+/** Names from Song names from region, for what is browsed and played. */
+const localNames = new LocalNames((storefront, kind, ids, signal) =>
+  catalog.names(storefront, kind, ids, signal),
+);
+
+/** The items with the names of Song names from region, when it is set. */
+function localize(items: SearchItem[], signal: AbortSignal) {
+  return localNames.apply(settings.metadataStorefront, items, signal);
+}
 
 /** Resources seen in search results, for previews and artwork. */
 const seen = new Map<string, Resource>();
@@ -739,7 +750,7 @@ async function search(params: Record<string, unknown>, context: CallContext) {
   const query = String(params.query ?? "").trim();
   if (!query) return { items: [] };
   const fromLink = await searchLink(query);
-  if (fromLink) return { items: fromLink };
+  if (fromLink) return { items: await localize(fromLink, context.signal) };
   const type =
     params.type === "album" || params.type === "playlist"
       ? params.type
@@ -752,7 +763,7 @@ async function search(params: Record<string, unknown>, context: CallContext) {
     limit,
     context.signal,
   );
-  return { items };
+  return { items: await localize(items, context.signal) };
 }
 
 async function resourceFor(
@@ -823,15 +834,20 @@ async function feed(params: Record<string, unknown>, context: CallContext) {
         context.signal,
         (userToken) => catalog.recommendations(userToken, 10, context.signal),
       );
+      const sections = recommendations
+        ? recommendationSections(
+            recommendations,
+            tokens.region ?? storefront,
+            limit,
+            seenItem,
+          )
+        : [];
       return {
-        sections: recommendations
-          ? recommendationSections(
-              recommendations,
-              tokens.region ?? storefront,
-              limit,
-              seenItem,
-            )
-          : [],
+        sections: await localNames.applySections(
+          settings.metadataStorefront,
+          sections,
+          context.signal,
+        ),
         nextCursor: null,
       };
     }
@@ -856,7 +872,15 @@ async function lookup(params: Record<string, unknown>, context: CallContext) {
       : listPage(resource, id.storefront, seenItem);
   if (!page)
     throw new PluginError("NOT_FOUND", "Apple Music doesn't have this");
-  return page;
+  const [[item], sections] = await Promise.all([
+    localize([page.item], context.signal),
+    localNames.applySections(
+      settings.metadataStorefront,
+      page.sections,
+      context.signal,
+    ),
+  ]);
+  return { item, sections };
 }
 
 /**
@@ -924,7 +948,10 @@ async function stationNext(
       "Apple Music stations need the account's media-user-token",
     );
   }
-  return { tracks: songItems(songs, id.storefront), session: null };
+  return {
+    tracks: await localize(songItems(songs, id.storefront), context.signal),
+    session: null,
+  };
 }
 
 /**

@@ -227,7 +227,7 @@ Set **Previews** to `clip` to never fetch whole songs.
 | Setting | What it does |
 |---|---|
 | Search region | The country search and links use, such as `us` or `jp`. |
-| Song names from region | Tags use this country's names and language. See [Tags from another region](#tags-from-another-region). |
+| Song names from region | Discover, previews and tags use this country's names and language. See [Names from another region](#names-from-another-region). |
 | Wrapper | `Remote` (a wrapper-manager you run) or `On this server` (AMDL's own, downloaded here). |
 | AMDL version | `2.3`, or `2.7 (experimental)`, which signs in itself instead of using a local wrapper. See [AMDL 2.7](#amdl-27-experimental). The version running shows in the plugin's status. |
 | Remote wrapper address, key | The wrapper-manager and its gateway key. Empty address: the `apple-music-wrapper` service. |
@@ -256,7 +256,19 @@ AMDL's file layout, standalone cover files, animated covers and `.ttml`
 lyrics are not offered: the server names and files each song itself on
 import.
 
-### Tags from another region
+### Names from another region
+
+With Song names from region set, songs, albums and artists show that
+storefront's names in search, For You, the album, playlist and artist pages,
+stations and the player: with the account in Taiwan and `jp` here,
+"Uchiagehanabi" is 打上花火. Only the names change; items still play and
+download from the region that listed them. Something that storefront lacks
+under the same id keeps its name, and so does everything when the names
+cannot be read within five seconds. Playlists, stations and shelf titles keep
+the names Apple gives them. Songs already in the queue or the play history
+keep the names they were played with.
+
+The same names go into the tags of downloads.
 
 AMDL reads song details with the signed-in account, and Apple serves an
 account only its own region, so its tags are in that region's names (AMDL

@@ -6,6 +6,7 @@
  */
 import { PluginError } from "../protocol";
 import { type CatalogKind, type ExternalId, formatExternalId } from "./links";
+import type { NamedKind, Names } from "./names";
 import { USER_AGENT, WEB_PLAYER, type WebToken } from "./token";
 
 /** Apple refused the media-user-token: a fresh one may work. */
@@ -121,6 +122,13 @@ export const ARTIST_VIEWS = [
   "appears-on-albums",
   "similar-artists",
 ] as const;
+
+/** The most ids Apple takes in one request for names. */
+const NAME_BATCH: Record<NamedKind, number> = {
+  song: 100,
+  album: 100,
+  artist: 25,
+};
 
 /** A page whose items Apple splits: at most this many in all. */
 const MAX_LIST = 500;
@@ -354,6 +362,54 @@ export class Catalog {
       }
     }
     return found;
+  }
+
+  /**
+   * The names of songs, albums or artists in a storefront's own language,
+   * by id, with the anonymous web token as `songs`. Ids the storefront
+   * lacks are left out.
+   */
+  async names(
+    storefront: string,
+    kind: NamedKind,
+    ids: string[],
+    signal?: AbortSignal,
+  ): Promise<Map<string, Names>> {
+    const type = RESOURCE_TYPES[kind];
+    const size = NAME_BATCH[kind];
+    const batches: string[][] = [];
+    for (let start = 0; start < ids.length; start += size) {
+      batches.push(ids.slice(start, start + size));
+    }
+    const answers = await Promise.all(
+      batches.map(async (batch) => {
+        try {
+          const body = await this.#get(
+            `/v1/catalog/${storefront}/${type}`,
+            {
+              ids: batch.join(","),
+              [`fields[${type}]`]: "name,artistName,albumName",
+            },
+            signal,
+          );
+          return body.data ?? [];
+        } catch (error) {
+          if (error instanceof PluginError && error.code === "NOT_FOUND")
+            return [];
+          throw error;
+        }
+      }),
+    );
+    const names = new Map<string, Names>();
+    for (const { id, attributes } of answers.flat()) {
+      if (!attributes?.name) continue;
+      names.set(id, {
+        title: attributes.name,
+        artist: attributes.artistName ?? null,
+        album: attributes.albumName ?? null,
+      });
+    }
+    return names;
   }
 
   /**

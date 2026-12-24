@@ -37,7 +37,7 @@
       "key": "metadata_storefront",
       "type": "string",
       "label": "Song names from region",
-      "description": "Tags use this country's names and language, such as jp for Japanese. Empty: your account's region.",
+      "description": "Discover, previews and tags use this country's names and language, such as jp for Japanese. Empty: the search region's names, and your account's region for tags.",
       "placeholder": "jp"
     },
     {
