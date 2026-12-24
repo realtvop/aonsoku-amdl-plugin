@@ -90,6 +90,8 @@ export interface SearchItem {
   trackCount: number | null;
   trackNumber: number | null;
   description: string | null;
+  /** A song's recording code, by which the server finds it in the library. */
+  isrc: string | null;
 }
 
 const RESOURCE_TYPES: Record<CatalogKind, string> = {
@@ -216,6 +218,7 @@ export function toSearchItem(
     description: plainText(
       attributes.editorialNotes?.short ?? attributes.editorialNotes?.standard,
     ),
+    isrc: kind === "song" ? (attributes.isrc ?? null) : null,
   };
 }
 

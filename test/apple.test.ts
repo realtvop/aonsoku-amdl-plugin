@@ -93,6 +93,7 @@ describe("catalog mapping", () => {
             width: 1400,
             height: 1400,
           },
+          isrc: "USQX91300108",
           audioTraits: ["hi-res-lossless", "lossless", "lossy-stereo"],
           previews: [{ url: "https://audio-ssl.itunes.apple.com/p.m4a" }],
         },
@@ -115,6 +116,7 @@ describe("catalog mapping", () => {
       trackCount: null,
       trackNumber: null,
       description: null,
+      isrc: "USQX91300108",
     });
     const playlist = toSearchItem(
       {
