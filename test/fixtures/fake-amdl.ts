@@ -6,6 +6,7 @@
  * track), job detail, cancel and record deletion. Album links download two
  * tracks, album-track links one; a track named "fail" fails. Album 300 has
  * two music videos as well, one done at once and one that never ends.
+ * Processing rules are kept in `rules.json` next to the database.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -25,11 +26,16 @@ if (command !== "serve") {
 const configFile = args[args.indexOf("--config") + 1];
 const config = Bun.YAML.parse(await readFile(configFile, "utf8")) as {
   server: { listen: string };
+  database: { path: string };
   download: { downloads_dir: string; library_path_format: string };
   wrapper: { address: string };
 };
 const [host, port] = config.server.listen.split(":");
 const downloads = config.download.downloads_dir;
+const rulesFile = path.join(path.dirname(config.database.path), "rules.json");
+const rules: Record<string, unknown> = JSON.parse(
+  await readFile(rulesFile, "utf8").catch(() => "{}"),
+);
 
 interface Item {
   id: string;
@@ -117,6 +123,20 @@ Bun.serve({
         login_supported: true,
         token_set: false,
       });
+    }
+    if (route === "/rules") return json({ rules: Object.values(rules) });
+    const ruleMatch = /^\/rules\/([^/]+)$/.exec(route);
+    if (ruleMatch) {
+      const id = ruleMatch[1];
+      if (request.method === "PUT") {
+        rules[id] = { id, ...((await request.json()) as object) };
+      } else if (id in rules) {
+        delete rules[id];
+      } else {
+        return json({ error: { code: "rule_not_found", message: id } }, 404);
+      }
+      await writeFile(rulesFile, JSON.stringify(rules));
+      return json(rules[id] ?? { status: "deleted" });
     }
     if (route === "/downloads" && request.method === "POST") {
       const body = (await request.json()) as {

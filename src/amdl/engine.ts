@@ -77,6 +77,9 @@ export interface EngineConfig {
 /** Where `config.yaml` points while AMDL pins the address to its own wrapper. */
 const LOCAL_PLACEHOLDER = "http://127.0.0.1:12340";
 
+/** The processing rule that is the Separator between artists setting. */
+const SEPARATOR_RULE = "/rules/aonsoku-artist-separator";
+
 /** AMDL's error object, `{ error: { code, message, details?, hint? } }`. */
 export class AmdlError extends Error {
   constructor(
@@ -129,7 +132,8 @@ export function renderConfig(
     '  library_path_format: "library/{AlbumId}/{SongNumber:02d}. {SongName}"',
     '  playlist_path_format: "playlists/{PlaylistId}/{SongNumber:02d}. {SongName}"',
     '  station_path_format: "stations/{StationId}/{SongNumber:02d}. {SongName}"',
-    `  artist_separator: ${q(options.artistSeparator)}`,
+    // 2.7 imports this once and ignores it after; `#syncSeparator` sets it.
+    `  artist_separator: ${q(config.line === "2.7" ? "" : options.artistSeparator)}`,
     `  cover_size: ${q(options.coverSize)}`,
     `  cover_format: ${q(options.coverFormat)}`,
     `  embed_cover: ${options.embedCover}`,
@@ -321,7 +325,44 @@ export class Engine {
       await this.stop();
       throw error;
     }
+    if (config.line === "2.7") {
+      // Worth a line in the log, not the downloads.
+      await this.#syncSeparator(config.download?.artistSeparator ?? "").catch(
+        (error) =>
+          console.error(
+            `Could not set the separator between artists: ${(error as Error).message}`,
+          ),
+      );
+    }
     return running;
+  }
+
+  /**
+   * AMDL 2.7 joins artists with a processing rule kept in its database: the
+   * setting's is written on every start, or dropped when it is empty.
+   */
+  async #syncSeparator(separator: string) {
+    if (separator) {
+      await this.api("PUT", SEPARATOR_RULE, {
+        name: "Separator between artists",
+        enabled: true,
+        actions: [
+          {
+            processor: "join",
+            params: {
+              field: "source",
+              targets: "artist,album_artist",
+              separator,
+              apply_to: "tags",
+            },
+          },
+        ],
+      });
+      return;
+    }
+    await this.api("DELETE", SEPARATOR_RULE).catch((error) => {
+      if (!(error instanceof AmdlError && error.status === 404)) throw error;
+    });
   }
 
   async #waitHealthy(running: Running) {
@@ -369,7 +410,7 @@ export class Engine {
 
   /** One call to the running engine's API; errors become `AmdlError`s. */
   async api<T>(
-    method: "GET" | "POST" | "DELETE",
+    method: "GET" | "POST" | "PUT" | "DELETE",
     route: string,
     body?: unknown,
     signal?: AbortSignal,

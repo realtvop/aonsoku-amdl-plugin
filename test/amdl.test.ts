@@ -474,6 +474,32 @@ describe("downloads through an engine", () => {
     ).rejects.toThrow("Nothing was downloaded: decrypt failed");
   });
 
+  test("on 2.7 the separator between artists follows the setting", async () => {
+    const next = new Engine();
+    next.configure(dir, "amdl-next");
+    const separators = async (artistSeparator: string) => {
+      await next.ensure(fake, {
+        ...config,
+        line: "2.7",
+        download: { artistSeparator },
+      });
+      const { rules } = await next.api<{
+        rules: { actions: { params: { separator: string } }[] }[];
+      }>("GET", "/rules");
+      return rules.map((rule) => rule.actions[0].params.separator);
+    };
+    try {
+      expect(await separators("")).toEqual([]);
+      expect(await separators("; ")).toEqual(["; "]);
+      expect(await separators(", ")).toEqual([", "]);
+      expect(await separators("")).toEqual([]);
+      const text = await readFile(path.join(next.root, "config.yaml"), "utf8");
+      expect(text).toContain('artist_separator: ""');
+    } finally {
+      await next.stop();
+    }
+  });
+
   test("the engine answers its wrapper status", async () => {
     const status = await engine.api<{ logged_in: boolean }>(
       "GET",
