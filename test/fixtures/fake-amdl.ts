@@ -4,7 +4,8 @@
  * uses: `version`, and `serve --config` with health, wrapper status,
  * downloads (which "finish" after a moment, writing a file and an .lrc per
  * track), job detail, cancel and record deletion. Album links download two
- * tracks, album-track links one; a track named "fail" fails.
+ * tracks, album-track links one; a track named "fail" fails. Album 300 has
+ * two music videos as well, one done at once and one that never ends.
  */
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
@@ -34,6 +35,7 @@ interface Item {
   id: string;
   adam_id: string;
   index: number;
+  kind: string;
   title: string;
   artist: string;
   album: string;
@@ -70,15 +72,21 @@ async function run(job: Job, overrides: { quality_priority?: string[] }) {
       item.error = "decrypt failed";
       continue;
     }
+    if (item.title === "endless") {
+      item.status = "downloading";
+      continue;
+    }
+    const extension = item.kind === "song" ? ".m4a" : ".mp4";
     const file = path.join(
       downloads,
       "library",
       job.resource.id,
-      `${String(item.index + 1).padStart(2, "0")}. ${item.title}.m4a`,
+      `${String(item.index + 1).padStart(2, "0")}. ${item.title}${extension}`,
     );
     await mkdir(path.dirname(file), { recursive: true });
     await writeFile(file, `audio ${item.adam_id}`);
-    await writeFile(file.replace(/\.m4a$/, ".lrc"), "[00:01.00]la la\n");
+    if (item.kind === "song")
+      await writeFile(file.replace(/\.m4a$/, ".lrc"), "[00:01.00]la la\n");
     Object.assign(item, {
       status: "completed",
       codec,
@@ -88,6 +96,7 @@ async function run(job: Job, overrides: { quality_priority?: string[] }) {
     });
     job.progress = (item.index + 1) / job.items.length;
   }
+  if (job.items.some((item) => item.status === "downloading")) return;
   job.status = job.items.every((item) => item.status === "failed")
     ? "failed"
     : "completed";
@@ -131,7 +140,9 @@ Bun.serve({
       const id = `job_${next++}`;
       const titles = song
         ? [song === "666" ? "fail" : "Only Song"]
-        : ["One", "Two"];
+        : albumId === "300"
+          ? ["One", "clip", "endless", "Two"]
+          : ["One", "Two"];
       const job: Job = {
         id,
         status: "queued",
@@ -141,6 +152,7 @@ Bun.serve({
           id: `${id}_${index}`,
           adam_id: song ?? `${albumId}${index}`,
           index,
+          kind: ["clip", "endless"].includes(title) ? "music-video" : "song",
           title,
           artist: "Fake Artist",
           album: "Fake Album",

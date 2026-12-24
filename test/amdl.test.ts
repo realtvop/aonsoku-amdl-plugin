@@ -160,6 +160,10 @@ describe("download helpers", () => {
       qualityOverrides({ quality: "alac", maxSampleRate: 1, amdl: "2.7" })
         .quality_priority,
     ).toEqual(["alac", "aac", "aac-classic"]);
+    // Only 2.7 knows music videos; 2.3 refuses the key.
+    expect(
+      qualityOverrides({ quality: "alac", maxSampleRate: 1, amdl: "2.7" }),
+    ).toHaveProperty("music_video_quality", "sd");
     const custom = { quality: "custom" as const, maxSampleRate: 1 };
     const codecs = ["xhe", "aac-lc", "alac"];
     expect(
@@ -422,6 +426,32 @@ describe("downloads through an engine", () => {
       "01. One (2).m4a",
       "02. Two (2).m4a",
     ]);
+  });
+
+  test("music videos are left out, without waiting for them", async () => {
+    const workDir = await mkdtemp(path.join(dir, "work-"));
+    const { context: ctx, lines } = context();
+    const files = await downloader.download(
+      {
+        url: "https://music.apple.com/us/album/300",
+        lockKey: "album:300",
+        overrides: qualityOverrides({
+          quality: "alac",
+          maxSampleRate: 192000,
+          amdl: "2.7",
+        }),
+        workDir,
+        sourceUrl: "x",
+        storefront: "us",
+      },
+      ctx,
+    );
+    expect(files.map((file) => path.basename(file.path))).toEqual([
+      "01. One.m4a",
+      "04. Two.m4a",
+    ]);
+    expect(lines).toContain("Leaving out 2 music videos");
+    expect(await readdir(path.join(dir, "amdl", "downloads"))).toEqual([]);
   });
 
   test("a track that fails fails the download", async () => {

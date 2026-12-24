@@ -117,6 +117,9 @@ local wrapper. Set **AMDL version** to `2.7 (experimental)` to try it:
   token in the settings.
 - With **Wrapper** `Remote`, AMDL 2.7 uses the wrapper-manager as before;
   accounts signed in here are used first for their storefronts.
+- AMDL 2.7 also downloads the music videos of an album or playlist, and
+  has no setting against it. The plugin asks for the smallest ones, stops
+  the job once its songs are done, and leaves the videos out.
 - It runs wherever AMDL 2.7 has a build: macOS and Linux, amd64 and arm64.
 
 ### A wrapper-manager

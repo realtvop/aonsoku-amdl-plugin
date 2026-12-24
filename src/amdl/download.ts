@@ -23,6 +23,12 @@ const FIND_JOB_TIMEOUT_MS = 60_000;
 const CANCEL_WAIT_MS = 20_000;
 const TERMINAL = new Set(["completed", "failed", "cancelled"]);
 const FINISHED_ITEM = new Set(["completed", "skipped_existing"]);
+const TERMINAL_ITEM = new Set([
+  ...FINISHED_ITEM,
+  "failed",
+  "unavailable",
+  "cancelled",
+]);
 
 /** A preset codec order, or `custom` for the Custom codec order setting. */
 export type Quality = "alac" | "atmos" | "aac" | "custom";
@@ -87,6 +93,8 @@ export interface Overrides {
   codec_alternative: boolean;
   alac_max_sample_rate: number;
   alac_max_bit_depth: number;
+  /** AMDL 2.7 only: 2.3 refuses keys it does not know. */
+  music_video_quality?: string;
 }
 
 export interface QualityChoice {
@@ -122,6 +130,9 @@ export function qualityOverrides(choice: QualityChoice): Overrides {
     codec_alternative: choice.fallback ?? true,
     alac_max_sample_rate: choice.maxSampleRate,
     alac_max_bit_depth: choice.maxBitDepth ?? 24,
+    // 2.7 downloads the music videos of an album or playlist too, with no
+    // setting against it. They are thrown away, so the smallest will do.
+    ...(line === "2.7" ? { music_video_quality: "sd" } : {}),
   };
 }
 
@@ -142,6 +153,8 @@ export interface JobItem {
   id: string;
   adam_id: string;
   index: number;
+  /** AMDL 2.7's `song` or `music-video`. */
+  kind?: string;
   title?: string;
   artist?: string;
   album?: string;
@@ -151,6 +164,7 @@ export interface JobItem {
   sample_rate?: number;
   output_path?: string;
   error?: string;
+  status_message?: string;
 }
 
 interface Detail {
@@ -194,6 +208,27 @@ export function describeItem(item: JobItem): string {
       : codec;
   const status = item.status.replaceAll("_", " ");
   return `${name}: ${status}${detail ? ` (${detail})` : ""}${item.error ? ` — ${item.error}` : ""}`;
+}
+
+/** A music video of an album or playlist, which this plugin leaves out. */
+const isVideo = (item: JobItem) => item.kind === "music-video";
+
+/** Why a job without a finished song has none. */
+function emptyReason(detail: Detail): string {
+  const songs = detail.items.filter((item) => !isVideo(item));
+  if (songs.length === 0 && detail.items.length > 0)
+    return "it has only music videos, which are not supported";
+  const failed = songs.find((item) => item.status === "failed");
+  if (failed?.error) return failed.error;
+  if (detail.job.error) return detail.job.error;
+  // Not a failure to AMDL: Apple lacks the song in every codec asked for.
+  const missing = songs.find((item) => item.status === "unavailable");
+  if (missing)
+    return (
+      missing.status_message ||
+      "Apple Music does not offer it in the chosen quality"
+    );
+  return `the job ended ${detail.job.status}`;
 }
 
 /** The API path of a record, such as `/library/albums/123`. */
@@ -323,6 +358,7 @@ export class AmdlDownloader {
     try {
       if (!context.signal.aborted) {
         for (const item of detail.items.sort((a, b) => a.index - b.index)) {
+          if (isVideo(item)) continue;
           if (!FINISHED_ITEM.has(item.status) || !item.output_path) continue;
           files.push(await this.#collect(item, request));
         }
@@ -335,21 +371,18 @@ export class AmdlDownloader {
     }
     if (context.signal.aborted) throw new PluginError("CANCELLED", "Cancelled");
 
-    const failed = detail.items.filter((item) => item.status === "failed");
     if (files.length === 0) {
-      const reason =
-        failed[0]?.error ??
-        detail.job.error ??
-        `the job ended ${detail.job.status}`;
       throw new PluginError(
         "DOWNLOAD_FAILED",
-        `Nothing was downloaded: ${reason}`,
+        `Nothing was downloaded: ${emptyReason(detail)}`,
       );
     }
+    const songs = detail.items.filter((item) => !isVideo(item));
+    const failed = songs.filter((item) => item.status === "failed");
     if (failed.length > 0) {
       context.log(
         "stderr",
-        `${failed.length} of ${detail.items.length} tracks failed`,
+        `${failed.length} of ${songs.length} tracks failed`,
       );
     }
     context.progress(100);
@@ -414,15 +447,29 @@ export class AmdlDownloader {
     return null;
   }
 
+  /**
+   * Follows the job to its end, or until only music videos are left, which
+   * it then cancels.
+   */
   async #follow(jobId: string, context: Context): Promise<Detail> {
     const seen = new Map<string, string>();
+    let videosLogged = false;
     let lastPercent = -1;
     for (;;) {
       const detail = await this.engine.api<Detail>(
         "GET",
         `/downloads/${jobId}`,
       );
-      for (const item of detail.items) {
+      const songs = detail.items.filter((item) => !isVideo(item));
+      const videos = detail.items.length - songs.length;
+      if (videos > 0 && !videosLogged) {
+        videosLogged = true;
+        context.log(
+          "stdout",
+          `Leaving out ${videos} music video${videos === 1 ? "" : "s"}`,
+        );
+      }
+      for (const item of songs) {
         const line = describeItem(item);
         if (seen.get(item.id) !== item.status) {
           seen.set(item.id, item.status);
@@ -438,6 +485,13 @@ export class AmdlDownloader {
       }
       if (TERMINAL.has(detail.job.status) || context.signal.aborted)
         return detail;
+      if (videos > 0 && songs.every((item) => TERMINAL_ITEM.has(item.status))) {
+        await this.#cancel(jobId);
+        // Read again for the files of videos that finished meanwhile.
+        return await this.engine
+          .api<Detail>("GET", `/downloads/${jobId}`)
+          .catch(() => detail);
+      }
       await sleep(POLL_MS, context.signal);
     }
   }
