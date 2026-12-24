@@ -6,6 +6,7 @@
   "description": "Search, preview and download Apple Music in Lossless, Dolby Atmos or AAC. Downloads need an Apple Music subscription.",
   "homepage": "https://github.com/realtvop/aonsoku-amdl-plugin",
   "repository": "realtvop/aonsoku-amdl-plugin",
+  "icon": "icon.png",
   "engines": {
     "companion": ">=0.2.0"
   },
